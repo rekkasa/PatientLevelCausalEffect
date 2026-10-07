@@ -1,0 +1,238 @@
+makeTrainingStudySettings <- function(
+	includeAllOutcomes = TRUE,
+	requireTimeAtRisk = TRUE,
+	minTimeAtRisk = 1L,
+	removeSubjectsWithPriorOutcome = FALSE,
+	priorOutcomeLookback = 5L,
+	riskWindowStart = 1L,
+	riskWindowEnd = 10L
+) {
+	createCateStudySettings(
+		targetId = 10L,
+		comparatorId = 20L,
+		outcomeIds = c(30L, 40L),
+		riskWindowStart = riskWindowStart,
+		riskWindowEnd = riskWindowEnd,
+		includeAllOutcomes = includeAllOutcomes,
+		requireTimeAtRisk = requireTimeAtRisk,
+		minTimeAtRisk = minTimeAtRisk,
+		removeSubjectsWithPriorOutcome = removeSubjectsWithPriorOutcome,
+		priorOutcomeLookback = priorOutcomeLookback
+	)
+}
+
+makeTrainingPopulation <- function() {
+	tibble::tibble(
+		rowId = c(1, 2, 3, 4, 5, 6),
+		subjectId = c(101, 102, 103, 104, 105, 106),
+		treatment = c(1L, 0L, 1L, 0L, 1L, 0L),
+		cohortDefinitionId = c(10, 20, 10, 20, 10, 20),
+		indexDate = as.Date(rep("2020-01-01", 6)),
+		cohortEndDate = as.Date(c(
+			"2020-01-31", "2020-01-31", "2020-01-02", "2020-01-31",
+			"2020-01-02", "2020-01-31"
+		)),
+		observationPeriodStartDate = as.Date(rep("2019-01-01", 6)),
+		observationPeriodEndDate = as.Date(rep("2020-01-31", 6)),
+		followUpEndDate = as.Date(c(
+			"2020-01-31", "2020-01-31", "2020-01-02", "2020-01-31",
+			"2020-01-02", "2020-01-31"
+		))
+	)
+}
+
+makeTrainingOutcomes <- function() {
+	tibble::tibble(
+		rowId = c(1, 1, 2, 3, 4, 4, 5, 6),
+		outcomeId = c(30, 30, 30, 30, 30, 30, 40, 30),
+		outcomeDate = as.Date(c(
+			"2020-01-06", "2020-01-08", "2020-01-11", "2020-01-02",
+			"2019-12-29", "2020-01-05", "2020-01-06", "2020-01-13"
+		)),
+		daysToEvent = c(5L, 7L, 10L, 1L, -3L, 4L, 5L, 12L)
+	)
+}
+
+makeTrainingCateData <- function(
+	studySettings = makeTrainingStudySettings(),
+	population = makeTrainingPopulation(),
+	outcomes = makeTrainingOutcomes()
+) {
+	covariateData <- makeCovariateData()
+	OmopCate:::newCateData(
+		covariateData = covariateData,
+		population = population,
+		outcomes = outcomes,
+		studySettings = studySettings
+	)
+}
+
+testthat::test_that(
+	desc = "training population applies outcome windows and censoring",
+	code = {
+		cateData <- makeTrainingCateData()
+		withr::defer(expr = Andromeda::close(cateData))
+		trainingPopulation <- OmopCate:::deriveTrainingPopulation(
+			data = cateData,
+			outcomeId = 30L
+		)
+		expected <- data.frame(
+			rowId = c(1, 2, 3, 4, 6),
+			treatment = c(1L, 0L, 1L, 0L, 0L),
+			outcomeCount = c(1L, 1L, 1L, 1L, 0L),
+			timeAtRisk = c(10L, 10L, 1L, 10L, 10L),
+			daysToEvent = c(5L, 10L, 1L, 4L, NA_integer_),
+			survivalTime = c(5L, 10L, 1L, 4L, 10L)
+		)
+		testthat::expect_identical(
+			object = trainingPopulation,
+			expected = expected
+		)
+		testthat::expect_true(object = Andromeda::isAndromeda(cateData))
+	}
+)
+
+testthat::test_that(
+	desc = "prior outcomes use the strict PLP lookback boundary",
+	code = {
+		settings <- makeTrainingStudySettings(
+			removeSubjectsWithPriorOutcome = TRUE,
+			priorOutcomeLookback = 5L
+		)
+		cateData <- makeTrainingCateData(studySettings = settings)
+		withr::defer(expr = Andromeda::close(cateData))
+		trainingPopulation <- OmopCate:::deriveTrainingPopulation(
+			data = cateData,
+			outcomeId = 30L
+		)
+		testthat::expect_false(object = 4 %in% trainingPopulation$rowId)
+
+		boundaryOutcomes <- makeTrainingOutcomes()
+		boundaryRow <- which(boundaryOutcomes$rowId == 4L)[1]
+		boundaryOutcomes$daysToEvent[boundaryRow] <- -5L
+		boundaryData <- makeTrainingCateData(
+			studySettings = settings,
+			outcomes = boundaryOutcomes
+		)
+		withr::defer(expr = Andromeda::close(boundaryData))
+		boundaryPopulation <- OmopCate:::deriveTrainingPopulation(
+			data = boundaryData,
+			outcomeId = 30L
+		)
+		testthat::expect_true(object = 4 %in% boundaryPopulation$rowId)
+	}
+)
+
+testthat::test_that(
+	desc = "includeAllOutcomes controls short follow-up event retention",
+	code = {
+		allOutcomesData <- makeTrainingCateData()
+		withr::defer(expr = Andromeda::close(allOutcomesData))
+		allOutcomes <- OmopCate:::deriveTrainingPopulation(
+			data = allOutcomesData,
+			outcomeId = 30L
+		)
+		testthat::expect_true(object = 3 %in% allOutcomes$rowId)
+
+		settings <- makeTrainingStudySettings(includeAllOutcomes = FALSE)
+		selectedOutcomesData <- makeTrainingCateData(studySettings = settings)
+		withr::defer(expr = Andromeda::close(selectedOutcomesData))
+		selectedOutcomes <- OmopCate:::deriveTrainingPopulation(
+			data = selectedOutcomesData,
+			outcomeId = 30L
+		)
+		testthat::expect_false(object = 3 %in% selectedOutcomes$rowId)
+	}
+)
+
+testthat::test_that(
+	desc = "requireTimeAtRisk false retains rows through the risk-window start",
+	code = {
+		settings <- makeTrainingStudySettings(
+			requireTimeAtRisk = FALSE,
+			includeAllOutcomes = FALSE,
+			minTimeAtRisk = 100L
+		)
+		cateData <- makeTrainingCateData(studySettings = settings)
+		withr::defer(expr = Andromeda::close(cateData))
+		trainingPopulation <- OmopCate:::deriveTrainingPopulation(
+			data = cateData,
+			outcomeId = 30L
+		)
+		testthat::expect_true(object = 3 %in% trainingPopulation$rowId)
+		testthat::expect_true(object = 5 %in% trainingPopulation$rowId)
+	}
+)
+
+testthat::test_that(
+	desc = "training population rejects empty or one-class results",
+	code = {
+		settings <- makeTrainingStudySettings(
+			requireTimeAtRisk = TRUE,
+			includeAllOutcomes = FALSE,
+			minTimeAtRisk = 100L
+		)
+		cateData <- makeTrainingCateData(studySettings = settings)
+		withr::defer(expr = Andromeda::close(cateData))
+		testthat::expect_error(
+			object = OmopCate:::deriveTrainingPopulation(
+				data = cateData,
+				outcomeId = 30L
+			),
+			regexp = "No eligible training rows remain"
+		)
+
+		trainingPopulation <- data.frame(
+			rowId = c(1, 2),
+			treatment = c(1L, 0L),
+			outcomeCount = c(1L, 1L),
+			timeAtRisk = c(10L, 10L),
+			daysToEvent = c(5L, 5L),
+			survivalTime = c(5L, 5L)
+		)
+		testthat::expect_error(
+			object = OmopCate:::validateTrainingPopulation(
+				trainingPopulation = trainingPopulation
+			),
+			regexp = "both outcome classes"
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "T-learner validation requires both labels in each arm",
+	code = {
+		cateData <- makeTrainingCateData()
+		withr::defer(expr = Andromeda::close(cateData))
+		trainingPopulation <- OmopCate:::deriveTrainingPopulation(
+			data = cateData,
+			outcomeId = 30L
+		)
+		trainingPopulation$outcomeCount[
+			trainingPopulation$treatment == 1L
+		] <- 1L
+		testthat::expect_error(
+			object = OmopCate:::validateTreatmentArmOutcomes(
+				trainingPopulation = trainingPopulation
+			),
+			regexp = "Each treatment arm.*both outcome classes"
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "training population rejects invalid follow-up dates",
+	code = {
+		population <- makeTrainingPopulation()
+		population$followUpEndDate[1] <- NA
+		cateData <- makeTrainingCateData(population = population)
+		withr::defer(expr = Andromeda::close(cateData))
+		testthat::expect_error(
+			object = OmopCate:::deriveTrainingPopulation(
+				data = cateData,
+				outcomeId = 30L
+			),
+			regexp = "followUpEndDate.*Date"
+		)
+	}
+)
