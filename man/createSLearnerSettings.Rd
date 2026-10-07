@@ -28,7 +28,7 @@ Create binary S-learner settings
 }
 \examples{
 model <- structure(
-  list(fitFunction = "fit", param = list(),
+  .Data = list(fitFunction = "fit", param = list(),
        settings = list(modelType = "binary")),
   class = "modelSettings"
 )
@@ -36,5 +36,5 @@ settings <- createSLearnerSettings(
   outcomeId = 30L,
   modelSettings = model
 )
-stopifnot(inherits(settings, "SLearnerSettings"))
+stopifnot(inherits(x = settings, what = "SLearnerSettings"))
 }

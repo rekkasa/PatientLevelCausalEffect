@@ -21,7 +21,7 @@ subsequent learner implementation.
 }
 \examples{
 model <- structure(
-  list(fitFunction = "fit", param = list(),
+  .Data = list(fitFunction = "fit", param = list(),
        settings = list(modelType = "binary")),
   class = "modelSettings"
 )

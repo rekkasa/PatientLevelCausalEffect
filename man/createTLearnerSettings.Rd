@@ -31,7 +31,7 @@ Create binary T-learner settings
 }
 \examples{
 model <- structure(
-  list(fitFunction = "fit", param = list(),
+  .Data = list(fitFunction = "fit", param = list(),
        settings = list(modelType = "binary")),
   class = "modelSettings"
 )
@@ -40,5 +40,5 @@ settings <- createTLearnerSettings(
   targetModelSettings = model,
   comparatorModelSettings = model
 )
-stopifnot(inherits(settings, "TLearnerSettings"))
+stopifnot(inherits(x = settings, what = "TLearnerSettings"))
 }

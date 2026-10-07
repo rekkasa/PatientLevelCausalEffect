@@ -48,14 +48,14 @@ This extraction interface is experimental and may change before release.
 }
 
 \examples{
-\'dontrun\'{
+\dontrun{
 getDbCateData(
-  connectionDetails = connection_details,
+  connectionDetails = connectionDetails,
   cdmDatabaseSchema = "cdm",
   cohortDatabaseSchema = "results",
   cohortTable = "cohort",
-  cateStudySettings = study_settings,
-  covariateSettings = covariate_settings
+  cateStudySettings = studySettings,
+  covariateSettings = covariateSettings
 )
 }
 }

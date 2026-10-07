@@ -7,7 +7,7 @@
 #' @returns A classed `SLearnerSettings` list.
 #' @examples
 #' model <- structure(
-#'   list(fitFunction = "fit", param = list(),
+#'   .Data = list(fitFunction = "fit", param = list(),
 #'        settings = list(modelType = "binary")),
 #'   class = "modelSettings"
 #' )
@@ -15,61 +15,61 @@
 #'   outcomeId = 30L,
 #'   modelSettings = model
 #' )
-#' stopifnot(inherits(settings, "SLearnerSettings"))
+#' stopifnot(inherits(x = settings, what = "SLearnerSettings"))
 #' @export
 createSLearnerSettings <- function(
-  outcomeId,
-  modelSettings,
-  hyperParameterSettings = NULL,
-  interactionCovariateIds = NULL
+	outcomeId,
+	modelSettings,
+	hyperParameterSettings = NULL,
+	interactionCovariateIds = NULL
 ) {
-  result <- tryCatch(
-    {
-      outcome_id <- validate_outcome_id(outcome_id = outcomeId)
-      validate_model_settings(
-        model_settings = modelSettings,
-        argument_name = "modelSettings"
-      )
-      validate_hyperparameter_settings(
-        hyperparameter_settings = hyperParameterSettings,
-        argument_name = "hyperParameterSettings"
-      )
-      interaction_ids <- if (missing(interactionCovariateIds)) {
-        NULL
-      } else if (is.null(interactionCovariateIds)) {
-        rlang::abort(
-          "interactionCovariateIds must not be an empty vector."
-        )
-      } else {
-        validate_covariate_ids(
-          covariate_ids = interactionCovariateIds,
-          argument_name = "interactionCovariateIds"
-        )
-      }
-      settings <- list(
-        outcomeId = outcome_id,
-        modelSettings = modelSettings,
-        hyperParameterSettings = hyperParameterSettings,
-        interactionCovariateIds = interaction_ids
-      )
-      class(settings) <- "SLearnerSettings"
-      settings
-    },
-    error = function(error) {
-      log_cate_event(
-        level = "error",
-        event = "validation.failed",
-        fields = list(stage = "settings.s")
-      )
-      stop(error = error)
-    }
-  )
-  log_cate_event(
-    level = "info",
-    event = "settings.s.created",
-    fields = list(learner_type = "S", outcome_id = result$outcomeId)
-  )
-  result
+	result <- tryCatch(
+		expr = {
+			validatedOutcomeId <- validateOutcomeId(outcomeId = outcomeId)
+			validateModelSettings(
+				modelSettings = modelSettings,
+				argumentName = "modelSettings"
+			)
+			validateHyperparameterSettings(
+				hyperparameterSettings = hyperParameterSettings,
+				argumentName = "hyperParameterSettings"
+			)
+			interactionIds <- if (missing(interactionCovariateIds)) {
+				NULL
+			} else if (is.null(interactionCovariateIds)) {
+				rlang::abort(
+					"interactionCovariateIds must not be an empty vector."
+				)
+			} else {
+				validateCovariateIds(
+					covariateIds = interactionCovariateIds,
+					argumentName = "interactionCovariateIds"
+				)
+			}
+			settings <- list(
+				outcomeId = validatedOutcomeId,
+				modelSettings = modelSettings,
+				hyperParameterSettings = hyperParameterSettings,
+				interactionCovariateIds = interactionIds
+			)
+			class(settings) <- "SLearnerSettings"
+			settings
+		},
+		error = function(error) {
+			logCateEvent(
+				level = "error",
+				event = "validation.failed",
+				fields = list(stage = "settings.s")
+			)
+			stop(error = error)
+		}
+	)
+	logCateEvent(
+		level = "info",
+		event = "settings.s.created",
+		fields = list(learner_type = "S", outcome_id = result$outcomeId)
+	)
+	result
 }
 
 #' Create binary T-learner settings
@@ -82,7 +82,7 @@ createSLearnerSettings <- function(
 #' @returns A classed `TLearnerSettings` list.
 #' @examples
 #' model <- structure(
-#'   list(fitFunction = "fit", param = list(),
+#'   .Data = list(fitFunction = "fit", param = list(),
 #'        settings = list(modelType = "binary")),
 #'   class = "modelSettings"
 #' )
@@ -91,134 +91,134 @@ createSLearnerSettings <- function(
 #'   targetModelSettings = model,
 #'   comparatorModelSettings = model
 #' )
-#' stopifnot(inherits(settings, "TLearnerSettings"))
+#' stopifnot(inherits(x = settings, what = "TLearnerSettings"))
 #' @export
 createTLearnerSettings <- function(
-  outcomeId,
-  targetModelSettings,
-  comparatorModelSettings,
-  targetHyperParameterSettings = NULL,
-  comparatorHyperParameterSettings = NULL
+	outcomeId,
+	targetModelSettings,
+	comparatorModelSettings,
+	targetHyperParameterSettings = NULL,
+	comparatorHyperParameterSettings = NULL
 ) {
-  result <- tryCatch(
-    {
-      outcome_id <- validate_outcome_id(outcome_id = outcomeId)
-      validate_model_settings(
-        model_settings = targetModelSettings,
-        argument_name = "targetModelSettings"
-      )
-      validate_model_settings(
-        model_settings = comparatorModelSettings,
-        argument_name = "comparatorModelSettings"
-      )
-      validate_hyperparameter_settings(
-        hyperparameter_settings = targetHyperParameterSettings,
-        argument_name = "targetHyperParameterSettings"
-      )
-      validate_hyperparameter_settings(
-        hyperparameter_settings = comparatorHyperParameterSettings,
-        argument_name = "comparatorHyperParameterSettings"
-      )
-      settings <- list(
-        outcomeId = outcome_id,
-        targetModelSettings = targetModelSettings,
-        targetHyperParameterSettings = targetHyperParameterSettings,
-        comparatorModelSettings = comparatorModelSettings,
-        comparatorHyperParameterSettings = comparatorHyperParameterSettings
-      )
-      class(settings) <- "TLearnerSettings"
-      settings
-    },
-    error = function(error) {
-      log_cate_event(
-        level = "error",
-        event = "validation.failed",
-        fields = list(stage = "settings.t")
-      )
-      stop(error = error)
-    }
-  )
-  log_cate_event(
-    level = "info",
-    event = "settings.t.created",
-    fields = list(learner_type = "T", outcome_id = result$outcomeId)
-  )
-  result
+	result <- tryCatch(
+		expr = {
+			validatedOutcomeId <- validateOutcomeId(outcomeId = outcomeId)
+			validateModelSettings(
+				modelSettings = targetModelSettings,
+				argumentName = "targetModelSettings"
+			)
+			validateModelSettings(
+				modelSettings = comparatorModelSettings,
+				argumentName = "comparatorModelSettings"
+			)
+			validateHyperparameterSettings(
+				hyperparameterSettings = targetHyperParameterSettings,
+				argumentName = "targetHyperParameterSettings"
+			)
+			validateHyperparameterSettings(
+				hyperparameterSettings = comparatorHyperParameterSettings,
+				argumentName = "comparatorHyperParameterSettings"
+			)
+			settings <- list(
+				outcomeId = validatedOutcomeId,
+				targetModelSettings = targetModelSettings,
+				targetHyperParameterSettings = targetHyperParameterSettings,
+				comparatorModelSettings = comparatorModelSettings,
+				comparatorHyperParameterSettings = comparatorHyperParameterSettings
+			)
+			class(settings) <- "TLearnerSettings"
+			settings
+		},
+		error = function(error) {
+			logCateEvent(
+				level = "error",
+				event = "validation.failed",
+				fields = list(stage = "settings.t")
+			)
+			stop(error = error)
+		}
+	)
+	logCateEvent(
+		level = "info",
+		event = "settings.t.created",
+		fields = list(learner_type = "T", outcome_id = result$outcomeId)
+	)
+	result
 }
 
-validate_outcome_id <- function(
-  outcome_id,
-  argument_name = "outcomeId"
-) {
-  valid <- is.numeric(outcome_id) && is.null(dim(outcome_id)) &&
-    length(outcome_id) == 1L && !is.na(outcome_id) &&
-    is.finite(outcome_id) && outcome_id == floor(outcome_id) &&
-    outcome_id > 0
-  if (!valid) {
-    rlang::abort(
-      stringr::str_c(argument_name, " must be one positive whole number.")
-    )
-  }
-  as.integer(outcome_id)
+validateOutcomeId <- function(outcomeId, argumentName = "outcomeId") {
+	valid <- is.numeric(outcomeId) && is.null(dim(outcomeId)) &&
+		length(outcomeId) == 1L && !is.na(outcomeId) &&
+		is.finite(outcomeId) && outcomeId == floor(outcomeId) &&
+		outcomeId > 0
+	if (!valid) {
+		rlang::abort(
+			stringr::str_c(argumentName, " must be one positive whole number.")
+		)
+	}
+	as.integer(outcomeId)
 }
 
-validate_model_settings <- function(model_settings, argument_name) {
-  if (!inherits(model_settings, "modelSettings")) {
-    rlang::abort(
-      stringr::str_c(argument_name, " must inherit from modelSettings.")
-    )
-  }
-  complete <- is.list(model_settings) &&
-    all(c("fitFunction", "param", "settings") %in% names(model_settings)) &&
-    length(model_settings$fitFunction) > 0L &&
-    !is.null(model_settings$param) && !is.null(model_settings$settings)
-  if (!complete) {
-    rlang::abort(stringr::str_c(argument_name, " is incomplete."))
-  }
-  if (!identical(model_settings$settings$modelType, "binary")) {
-    rlang::abort(
-      stringr::str_c(argument_name, " must configure a binary outcome model.")
-    )
-  }
-  invisible(model_settings)
+validateModelSettings <- function(modelSettings, argumentName) {
+	if (!inherits(x = modelSettings, what = "modelSettings")) {
+		rlang::abort(
+			stringr::str_c(argumentName, " must inherit from modelSettings.")
+		)
+	}
+	isComplete <- is.list(modelSettings) &&
+		all(c("fitFunction", "param", "settings") %in% names(modelSettings)) &&
+		length(modelSettings$fitFunction) > 0L &&
+		!is.null(modelSettings$param) && !is.null(modelSettings$settings)
+	if (!isComplete) {
+		rlang::abort(stringr::str_c(argumentName, " is incomplete."))
+	}
+	if (!identical(x = modelSettings$settings$modelType, y = "binary")) {
+		rlang::abort(
+			stringr::str_c(argumentName, " must configure a binary outcome model.")
+		)
+	}
+	invisible(modelSettings)
 }
 
-validate_hyperparameter_settings <- function(
-  hyperparameter_settings,
-  argument_name
+validateHyperparameterSettings <- function(
+	hyperparameterSettings,
+	argumentName
 ) {
-  if (!is.null(hyperparameter_settings) &&
-      !inherits(hyperparameter_settings, "hyperparameterSettings")) {
-    rlang::abort(
-      stringr::str_c(
-        argument_name,
-        " must inherit from hyperparameterSettings."
-      )
-    )
-  }
-  invisible(hyperparameter_settings)
+	if (!is.null(hyperparameterSettings) &&
+		!inherits(
+			x = hyperparameterSettings,
+			what = "hyperparameterSettings"
+		)) {
+		rlang::abort(
+			stringr::str_c(
+				argumentName,
+				" must inherit from hyperparameterSettings."
+			)
+		)
+	}
+	invisible(hyperparameterSettings)
 }
 
-validate_covariate_ids <- function(
-  covariate_ids,
-  argument_name,
-  allow_null = TRUE
+validateCovariateIds <- function(
+	covariateIds,
+	argumentName,
+	allowNull = TRUE
 ) {
-  if (is.null(covariate_ids) && allow_null) {
-    return(NULL)
-  }
-  valid <- is.numeric(covariate_ids) && is.null(dim(covariate_ids)) &&
-    length(covariate_ids) > 0L && !anyNA(covariate_ids) &&
-    all(is.finite(covariate_ids)) &&
-    all(covariate_ids == floor(covariate_ids)) &&
-    all(covariate_ids > 0) && !anyDuplicated(covariate_ids)
-  if (!valid) {
-    rlang::abort(
-      stringr::str_c(
-        argument_name,
-        " must contain unique positive whole-number numeric values."
-      )
-    )
-  }
-  unclass(as.numeric(covariate_ids))
+	if (is.null(covariateIds) && allowNull) {
+		return(NULL)
+	}
+	valid <- is.numeric(covariateIds) && is.null(dim(covariateIds)) &&
+		length(covariateIds) > 0L && !anyNA(covariateIds) &&
+		all(is.finite(covariateIds)) &&
+		all(covariateIds == floor(covariateIds)) &&
+		all(covariateIds > 0) && !anyDuplicated(covariateIds)
+	if (!valid) {
+		rlang::abort(
+			stringr::str_c(
+				argumentName,
+				" must contain unique positive whole-number numeric values."
+			)
+		)
+	}
+	unclass(as.numeric(covariateIds))
 }

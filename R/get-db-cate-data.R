@@ -1,159 +1,170 @@
-validate_extraction_args <- function(
-  connection_details,
-  cdm_database_schema,
-  cohort_database_schema,
-  cohort_table,
-  cate_study_settings,
-  covariate_settings,
-  outcome_database_schema,
-  outcome_table,
-  temp_emulation_schema
+validateExtractionArgs <- function(
+	connectionDetails,
+	cdmDatabaseSchema,
+	cohortDatabaseSchema,
+	cohortTable,
+	cateStudySettings,
+	covariateSettings,
+	outcomeDatabaseSchema,
+	outcomeTable,
+	tempEmulationSchema
 ) {
-  scalar_text <- function(name, value) {
-    if (!is.character(value) || length(value) != 1L ||
-        is.na(value) || !nzchar(value)) {
-      rlang::abort(
-        stringr::str_c(name, " must be a nonempty character scalar.")
-      )
-    }
-  }
-  scalar_text("cdmDatabaseSchema", cdm_database_schema)
-  scalar_text("cohortDatabaseSchema", cohort_database_schema)
-  scalar_text("cohortTable", cohort_table)
-  scalar_text("outcomeDatabaseSchema", outcome_database_schema)
-  scalar_text("outcomeTable", outcome_table)
-  if (!is.null(temp_emulation_schema)) {
-    scalar_text("tempEmulationSchema", temp_emulation_schema)
-  }
-  if (!inherits(cate_study_settings, "CateStudySettings")) {
-    rlang::abort("cateStudySettings must inherit from CateStudySettings.")
-  }
-  if (!inherits(covariate_settings, "covariateSettings")) {
-    rlang::abort(
-      stringr::str_c(
-        "covariateSettings must inherit from FeatureExtraction ",
-        "covariateSettings."
-      )
-    )
-  }
-  if (!inherits(connection_details, "ConnectionDetails")) {
-    rlang::abort(
-      stringr::str_c(
-        "connectionDetails must inherit from",
-        " DatabaseConnector::ConnectionDetails."
-      )
-    )
-  }
-  invisible(TRUE)
+	validateScalarText <- function(name, value) {
+		if (!is.character(value) || length(value) != 1L ||
+			is.na(value) || !nzchar(value)) {
+			rlang::abort(
+				stringr::str_c(name, " must be a nonempty character scalar.")
+			)
+		}
+	}
+	validateScalarText(name = "cdmDatabaseSchema", value = cdmDatabaseSchema)
+	validateScalarText(name = "cohortDatabaseSchema", value = cohortDatabaseSchema)
+	validateScalarText(name = "cohortTable", value = cohortTable)
+	validateScalarText(name = "outcomeDatabaseSchema", value = outcomeDatabaseSchema)
+	validateScalarText(name = "outcomeTable", value = outcomeTable)
+	if (!is.null(tempEmulationSchema)) {
+		validateScalarText(
+			name = "tempEmulationSchema",
+			value = tempEmulationSchema
+		)
+	}
+	if (!inherits(x = cateStudySettings, what = "CateStudySettings")) {
+		rlang::abort("cateStudySettings must inherit from CateStudySettings.")
+	}
+	if (!inherits(x = covariateSettings, what = "covariateSettings")) {
+		rlang::abort(
+			stringr::str_c(
+				"covariateSettings must inherit from FeatureExtraction ",
+				"covariateSettings."
+			)
+		)
+	}
+	if (!inherits(x = connectionDetails, what = "ConnectionDetails")) {
+		rlang::abort(
+			stringr::str_c(
+				"connectionDetails must inherit from",
+				" DatabaseConnector::ConnectionDetails."
+			)
+		)
+	}
+	invisible(TRUE)
 }
 
-render_cate_sql <- function(
-  file_name,
-  connection,
-  parameters,
-  temp_emulation_schema
+renderCateSql <- function(
+	fileName,
+	connection,
+	parameters,
+	tempEmulationSchema
 ) {
-  sql_path <- system.file(
-    "sql",
-    "sql_server",
-    file_name,
-    package = "OmopCate"
-  )
-  if (!nzchar(sql_path)) {
-    sql_path <- file.path("inst", "sql", "sql_server", file_name)
-  }
-  sql <- stringr::str_c(readLines(sql_path, warn = FALSE), collapse = "\n")
-  rendered <- rlang::exec(
-    .fn = SqlRender::render,
-    sql = sql,
-    !!!parameters,
-    warnOnMissingParameters = FALSE
-  )
-  dialect <- tryCatch(connection@dbms, error = function(error) "sql server")
-  SqlRender::translate(
-    sql = rendered,
-    targetDialect = dialect,
-    tempEmulationSchema = temp_emulation_schema
-  )
+	sqlPath <- system.file(
+		"sql",
+		"sql_server",
+		fileName,
+		package = "OmopCate"
+	)
+	if (!nzchar(sqlPath)) {
+		sqlPath <- file.path("inst", "sql", "sql_server", fileName)
+	}
+	sql <- stringr::str_c(
+		readLines(con = sqlPath, warn = FALSE),
+		collapse = "\n"
+	)
+	renderedSql <- rlang::exec(
+		.fn = SqlRender::render,
+		sql = sql,
+		!!!parameters,
+		warnOnMissingParameters = FALSE
+	)
+	dialect <- tryCatch(
+		expr = connection@dbms,
+		error = function(error) "sql server"
+	)
+	SqlRender::translate(
+		sql = renderedSql,
+		targetDialect = dialect,
+		tempEmulationSchema = tempEmulationSchema
+	)
 }
 
-extract_cate_population <- function(
-  connection,
-  source,
-  study_settings,
-  temp_emulation_schema
+extractCatePopulation <- function(
+	connection,
+	sourceDetails,
+	studySettings,
+	tempEmulationSchema
 ) {
-  parameters <- list(
-    cdm_database_schema = source$cdm_database_schema,
-    cohort_database_schema = source$cohort_database_schema,
-    cohort_table = source$cohort_table,
-    target_id = study_settings$targetId,
-    comparator_id = study_settings$comparatorId,
-    washout_period = study_settings$washoutPeriod,
-    first_exposure_only = as.integer(study_settings$firstExposureOnly)
-  )
-  sql <- render_cate_sql(
-    file_name = "CreateCatePopulation.sql",
-    connection = connection,
-    parameters = parameters,
-    temp_emulation_schema = temp_emulation_schema
-  )
-  DatabaseConnector::querySql(
-    connection = connection,
-    sql = sql
-  )
+	parameters <- list(
+		cdm_database_schema = sourceDetails$cdmDatabaseSchema,
+		cohort_database_schema = sourceDetails$cohortDatabaseSchema,
+		cohort_table = sourceDetails$cohortTable,
+		target_id = studySettings$targetId,
+		comparator_id = studySettings$comparatorId,
+		washout_period = studySettings$washoutPeriod,
+		first_exposure_only = as.integer(studySettings$firstExposureOnly)
+	)
+	sql <- renderCateSql(
+		fileName = "CreateCatePopulation.sql",
+		connection = connection,
+		parameters = parameters,
+		tempEmulationSchema = tempEmulationSchema
+	)
+	DatabaseConnector::querySql(
+		connection = connection,
+		sql = sql,
+		snakeCaseToCamelCase = TRUE
+	)
 }
 
-extract_cate_outcomes <- function(
-  connection,
-  source,
-  population_table,
-  study_settings,
-  temp_emulation_schema
+extractCateOutcomes <- function(
+	connection,
+	sourceDetails,
+	populationTable,
+	studySettings,
+	tempEmulationSchema
 ) {
-  parameters <- list(
-    population_table = population_table,
-    outcome_database_schema = source$outcome_database_schema,
-    outcome_table = source$outcome_table,
-    outcome_ids = study_settings$outcomeIds,
-    prior_outcome_lookback = study_settings$priorOutcomeLookback
-  )
-  sql <- render_cate_sql(
-    file_name = "GetCateOutcomes.sql",
-    connection = connection,
-    parameters = parameters,
-    temp_emulation_schema = temp_emulation_schema
-  )
-  DatabaseConnector::querySql(
-    connection = connection,
-    sql = sql
-  )
+	parameters <- list(
+		population_table = populationTable,
+		outcome_database_schema = sourceDetails$outcomeDatabaseSchema,
+		outcome_table = sourceDetails$outcomeTable,
+		outcome_ids = studySettings$outcomeIds,
+		prior_outcome_lookback = studySettings$priorOutcomeLookback
+	)
+	sql <- renderCateSql(
+		fileName = "GetCateOutcomes.sql",
+		connection = connection,
+		parameters = parameters,
+		tempEmulationSchema = tempEmulationSchema
+	)
+	DatabaseConnector::querySql(
+		connection = connection,
+		sql = sql,
+		snakeCaseToCamelCase = TRUE
+	)
 }
 
-insert_source_table <- function(
-  connection,
-  table_name,
-  table,
-  temp_emulation_schema
+insertSourceTable <- function(
+	connection,
+	tableName,
+	table,
+	tempEmulationSchema
 ) {
-  DatabaseConnector::insertTable(
-    connection = connection,
-    tableName = table_name,
-    data = table,
-    dropTableIfExists = TRUE,
-    createTable = TRUE,
-    tempTable = TRUE,
-    tempEmulationSchema = temp_emulation_schema,
-    camelCaseToSnakeCase = TRUE
-  )
+	DatabaseConnector::insertTable(
+		connection = connection,
+		tableName = tableName,
+		data = table,
+		dropTableIfExists = TRUE,
+		createTable = TRUE,
+		tempTable = TRUE,
+		tempEmulationSchema = tempEmulationSchema,
+		camelCaseToSnakeCase = TRUE
+	)
 }
 
-drop_source_table <- function(connection, table_name) {
-  DatabaseConnector::executeSql(
-    connection = connection,
-    sql = stringr::str_c("DROP TABLE ", table_name),
-    progressBar = FALSE
-  )
+dropSourceTable <- function(connection, tableName) {
+	DatabaseConnector::executeSql(
+		connection = connection,
+		sql = stringr::str_c("DROP TABLE ", tableName),
+		progressBar = FALSE
+	)
 }
 
 #' Extract OMOP CATE data into a local `CateData` object
@@ -174,115 +185,127 @@ drop_source_table <- function(connection, table_name) {
 #' @section Lifecycle:
 #' This extraction interface is experimental and may change before release.
 #' @examples
-#' \'dontrun\'{
+#' \dontrun{
 #' getDbCateData(
-#'   connectionDetails = connection_details,
+#'   connectionDetails = connectionDetails,
 #'   cdmDatabaseSchema = "cdm",
 #'   cohortDatabaseSchema = "results",
 #'   cohortTable = "cohort",
-#'   cateStudySettings = study_settings,
-#'   covariateSettings = covariate_settings
+#'   cateStudySettings = studySettings,
+#'   covariateSettings = covariateSettings
 #' )
 #' }
 #' @export
 getDbCateData <- function(
-  connectionDetails,
-  cdmDatabaseSchema,
-  cohortDatabaseSchema,
-  cohortTable,
-  cateStudySettings,
-  covariateSettings,
-  outcomeDatabaseSchema = cohortDatabaseSchema,
-  outcomeTable = cohortTable,
-  tempEmulationSchema = NULL
+	connectionDetails,
+	cdmDatabaseSchema,
+	cohortDatabaseSchema,
+	cohortTable,
+	cateStudySettings,
+	covariateSettings,
+	outcomeDatabaseSchema = cohortDatabaseSchema,
+	outcomeTable = cohortTable,
+	tempEmulationSchema = NULL
 ) {
-  validate_extraction_args(
-    connection_details = connectionDetails,
-    cdm_database_schema = cdmDatabaseSchema,
-    cohort_database_schema = cohortDatabaseSchema,
-    cohort_table = cohortTable,
-    cate_study_settings = cateStudySettings,
-    covariate_settings = covariateSettings,
-    outcome_database_schema = outcomeDatabaseSchema,
-    outcome_table = outcomeTable,
-    temp_emulation_schema = tempEmulationSchema
-  )
-  connection <- NULL
-  covariate_data <- NULL
-  population_table <- "#omopcate_population"
-  temp_table_created <- FALSE
-  ownership_transferred <- FALSE
-  withr::defer({
-    if (!is.null(connection) && temp_table_created) {
-      try(drop_source_table(connection, population_table), silent = TRUE)
-    }
-    if (!is.null(connection)) {
-      try(DatabaseConnector::disconnect(connection), silent = TRUE)
-    }
-    if (!is.null(covariate_data) && !ownership_transferred) {
-      try(Andromeda::close(covariate_data), silent = TRUE)
-    }
-  })
-  with_cate_event(
-    event = "extraction",
-    fields = list(
-      stage = "database",
-      outcome_count = length(cateStudySettings$outcomeIds)
-    ),
-    code = {
-      connection <- DatabaseConnector::connect(
-        connectionDetails = connectionDetails
-      )
-      source <- list(
-        cdm_database_schema = cdmDatabaseSchema,
-        cohort_database_schema = cohortDatabaseSchema,
-        cohort_table = cohortTable,
-        outcome_database_schema = outcomeDatabaseSchema,
-        outcome_table = outcomeTable
-      )
-      population <- extract_cate_population(
-        connection = connection,
-        source = source,
-        study_settings = cateStudySettings,
-        temp_emulation_schema = tempEmulationSchema
-      )
-      insert_source_table(
-        connection = connection,
-        table_name = population_table,
-        table = population,
-        temp_emulation_schema = tempEmulationSchema
-      )
-      temp_table_created <- TRUE
-      outcomes <- extract_cate_outcomes(
-        connection = connection,
-        source = source,
-        population_table = population_table,
-        study_settings = cateStudySettings,
-        temp_emulation_schema = tempEmulationSchema
-      )
-      covariate_data <- FeatureExtraction::getDbCovariateData(
-        connection = connection,
-        cdmDatabaseSchema = cdmDatabaseSchema,
-        cohortTable = population_table,
-        cohortTableIsTemp = TRUE,
-        cohortIds = -1,
-        rowIdField = "row_id",
-        covariateSettings = covariateSettings,
-        tempEmulationSchema = tempEmulationSchema
-      )
-      covariate_data$population <- population
-      covariate_data$outcomes <- outcomes
-      population_store <- covariate_data$population
-      outcomes_store <- covariate_data$outcomes
-      data <- new_cate_data(
-        covariate_data = covariate_data,
-        population = population_store,
-        outcomes = outcomes_store,
-        study_settings = cateStudySettings
-      )
-      validate_cate_data(data = data, purpose = "prediction")
-      ownership_transferred <- TRUE
-      data
-    }
-  )
+	validateExtractionArgs(
+		connectionDetails = connectionDetails,
+		cdmDatabaseSchema = cdmDatabaseSchema,
+		cohortDatabaseSchema = cohortDatabaseSchema,
+		cohortTable = cohortTable,
+		cateStudySettings = cateStudySettings,
+		covariateSettings = covariateSettings,
+		outcomeDatabaseSchema = outcomeDatabaseSchema,
+		outcomeTable = outcomeTable,
+		tempEmulationSchema = tempEmulationSchema
+	)
+	connection <- NULL
+	covariateData <- NULL
+	populationTable <- "#omopcate_population"
+	tempTableCreated <- FALSE
+	ownershipTransferred <- FALSE
+	withr::defer(expr = {
+		if (!is.null(connection) && tempTableCreated) {
+			try(
+				expr = dropSourceTable(
+					connection = connection,
+					tableName = populationTable
+				),
+				silent = TRUE
+			)
+		}
+		if (!is.null(connection)) {
+			try(
+				expr = DatabaseConnector::disconnect(connection = connection),
+				silent = TRUE
+			)
+		}
+		if (!is.null(covariateData) && !ownershipTransferred) {
+			try(
+				expr = Andromeda::close(covariateData),
+				silent = TRUE
+			)
+		}
+	})
+	withCateEvent(
+		event = "extraction",
+		fields = list(
+			stage = "database",
+			outcome_count = length(cateStudySettings$outcomeIds)
+		),
+		code = {
+			connection <- DatabaseConnector::connect(
+				connectionDetails = connectionDetails
+			)
+			sourceDetails <- list(
+				cdmDatabaseSchema = cdmDatabaseSchema,
+				cohortDatabaseSchema = cohortDatabaseSchema,
+				cohortTable = cohortTable,
+				outcomeDatabaseSchema = outcomeDatabaseSchema,
+				outcomeTable = outcomeTable
+			)
+			population <- extractCatePopulation(
+				connection = connection,
+				sourceDetails = sourceDetails,
+				studySettings = cateStudySettings,
+				tempEmulationSchema = tempEmulationSchema
+			)
+			insertSourceTable(
+				connection = connection,
+				tableName = populationTable,
+				table = population,
+				tempEmulationSchema = tempEmulationSchema
+			)
+			tempTableCreated <- TRUE
+			outcomes <- extractCateOutcomes(
+				connection = connection,
+				sourceDetails = sourceDetails,
+				populationTable = populationTable,
+				studySettings = cateStudySettings,
+				tempEmulationSchema = tempEmulationSchema
+			)
+			covariateData <- FeatureExtraction::getDbCovariateData(
+				connection = connection,
+				cdmDatabaseSchema = cdmDatabaseSchema,
+				cohortTable = populationTable,
+				cohortTableIsTemp = TRUE,
+				cohortIds = -1,
+				rowIdField = "row_id",
+				covariateSettings = covariateSettings,
+				tempEmulationSchema = tempEmulationSchema
+			)
+			covariateData$population <- population
+			covariateData$outcomes <- outcomes
+			populationStore <- covariateData$population
+			outcomesStore <- covariateData$outcomes
+			cateData <- newCateData(
+				covariateData = covariateData,
+				population = populationStore,
+				outcomes = outcomesStore,
+				studySettings = cateStudySettings
+			)
+			validateCateData(data = cateData, purpose = "prediction")
+			ownershipTransferred <- TRUE
+			cateData
+		}
+	)
 }

@@ -61,5 +61,5 @@ settings <- createCateStudySettings(
   comparatorId = 20L,
   outcomeIds = c(30L, 40L)
 )
-stopifnot(inherits(settings, "CateStudySettings"))
+stopifnot(inherits(x = settings, what = "CateStudySettings"))
 }
