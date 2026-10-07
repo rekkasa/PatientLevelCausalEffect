@@ -13,3 +13,4 @@ renv/staging/
 renv/sandbox/
 renv/cache/
 inst/extdata/
+plan.md
