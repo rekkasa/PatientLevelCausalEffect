@@ -1,0 +1,15 @@
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+*.Rproj
+*.log
+*.out
+*.sqlite
+*.duckdb
+*.andromeda
+renv/library/
+renv/staging/
+renv/sandbox/
+renv/cache/
+inst/extdata/

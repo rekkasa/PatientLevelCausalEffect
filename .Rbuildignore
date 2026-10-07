@@ -1,0 +1,12 @@
+^renv$
+^\.git$
+^\.gitignore$
+^\.project$
+^opencode\.jsonc$
+^function_structure\.md$
+^renv/activate\.R$
+^renv/settings\.json$
+^renv\.lock$
+^README\.md$
+^_quarto\.yml$
+^index\.qmd$
