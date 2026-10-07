@@ -107,11 +107,19 @@ extractCatePopulation <- function(
 		parameters = parameters,
 		tempEmulationSchema = tempEmulationSchema
 	)
-	DatabaseConnector::querySql(
+	population <- DatabaseConnector::querySql(
 		connection = connection,
 		sql = sql,
 		snakeCaseToCamelCase = TRUE
 	)
+	if (length(population$treatment) > 0L) {
+		validateBinaryValues(
+			values = population$treatment,
+			argumentName = "population$treatment"
+		)
+	}
+	population$treatment <- as.integer(population$treatment)
+	population
 }
 
 extractCateOutcomes <- function(

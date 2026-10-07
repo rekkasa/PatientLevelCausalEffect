@@ -151,7 +151,11 @@ testthat::test_that(
 		testthat::local_mocked_bindings(
 			querySql = function(...) {
 				queryState$calls[[length(queryState$calls) + 1L]] <- list(...)
-				data.frame()
+				if (length(queryState$calls) == 1L) {
+					data.frame(treatment = c(1, 0))
+				} else {
+					data.frame()
+				}
 			},
 			.package = "DatabaseConnector"
 		)
@@ -164,12 +168,17 @@ testthat::test_that(
 		)
 		connection <- structure(.Data = list(), class = "fake")
 		studySettings <- makeStudySettings()
-		OmopCate:::extractCatePopulation(
+		population <- OmopCate:::extractCatePopulation(
 			connection = connection,
 			sourceDetails = sourceDetails,
 			studySettings = studySettings,
 			tempEmulationSchema = NULL
 		)
+		testthat::expect_identical(
+			object = population$treatment,
+			expected = c(1L, 0L)
+		)
+		testthat::expect_true(object = is.integer(population$treatment))
 		OmopCate:::extractCateOutcomes(
 			connection = connection,
 			sourceDetails = sourceDetails,
@@ -183,6 +192,39 @@ testthat::test_that(
 		)
 		testthat::expect_true(
 			object = isTRUE(queryState$calls[[2]]$snakeCaseToCamelCase)
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "SQL extraction rejects invalid treatment values before coercion",
+	code = {
+		testthat::local_mocked_bindings(
+			renderCateSql = function(...) "SELECT 1",
+			.package = "OmopCate"
+		)
+		testthat::local_mocked_bindings(
+			querySql = function(...) {
+				data.frame(treatment = c(0, 1.5))
+			},
+			.package = "DatabaseConnector"
+		)
+		sourceDetails <- list(
+			cdmDatabaseSchema = "cdm",
+			cohortDatabaseSchema = "results",
+			cohortTable = "cohort",
+			outcomeDatabaseSchema = "results",
+			outcomeTable = "cohort"
+		)
+		connection <- structure(.Data = list(), class = "fake")
+		testthat::expect_error(
+			object = OmopCate:::extractCatePopulation(
+				connection = connection,
+				sourceDetails = sourceDetails,
+				studySettings = makeStudySettings(),
+				tempEmulationSchema = NULL
+			),
+			regexp = "population\\$treatment"
 		)
 	}
 )
