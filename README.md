@@ -46,6 +46,27 @@ FeatureExtraction for sparse covariates, obtains outcome data, and combines
 the resulting tables into `CateData`. The source temporary table is dropped
 during cleanup.
 
+## T-Learner
+
+Create independent binary outcome models for the target and comparator arms,
+then configure a T-learner for an outcome included in `cateStudySettings`:
+
+```r
+targetModelSettings <- PatientLevelPrediction::setLassoLogisticRegression()
+comparatorModelSettings <- PatientLevelPrediction::setLassoLogisticRegression()
+
+tLearnerSettings <- OmopCate::createTLearnerSettings(
+	outcomeId = 30L,
+	targetModelSettings = targetModelSettings,
+	comparatorModelSettings = comparatorModelSettings
+)
+
+tLearner <- OmopCate::createCateLearner(cateSettings = tLearnerSettings)
+```
+
+`tLearner` is configured but unfitted. The public fitting and prediction
+interface is not yet available.
+
 ## Configuration
 
 The extraction settings and covariate settings are supplied through
