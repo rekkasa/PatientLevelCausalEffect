@@ -247,6 +247,18 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		testthat::expect_true(object = callState$insert$tempTable)
 		testthat::expect_true(object = callState$insert$camelCaseToSnakeCase)
+		testthat::expect_true(
+			object = "cohortStartDate" %in% names(callState$insert$data)
+		)
+		testthat::expect_identical(
+			object = callState$insert$data$cohortStartDate,
+			expected = callState$insert$data$indexDate
+		)
+		testthat::expect_false(
+			object = "cohortStartDate" %in% names(
+				dplyr::collect(cateData@population)
+			)
+		)
 		testthat::expect_identical(
 			object = callState$insert$tempEmulationSchema,
 			expected = "scratch"

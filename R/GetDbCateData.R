@@ -269,10 +269,12 @@ getDbCateData <- function(
 				studySettings = cateStudySettings,
 				tempEmulationSchema = tempEmulationSchema
 			)
+			sourcePopulation <- population
+			sourcePopulation$cohortStartDate <- sourcePopulation$indexDate
 			insertSourceTable(
 				connection = connection,
 				tableName = populationTable,
-				table = population,
+				table = sourcePopulation,
 				tempEmulationSchema = tempEmulationSchema
 			)
 			tempTableCreated <- TRUE
