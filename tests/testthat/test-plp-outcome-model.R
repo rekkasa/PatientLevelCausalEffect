@@ -128,6 +128,7 @@ testthat::test_that(
 		originalPopulation <- population
 		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
 		fitArguments <- NULL
+		splitPopulation <- NULL
 		defaultHyperParameters <- structure(
 			list(search = "grid"),
 			class = "hyperparameterSettings"
@@ -135,6 +136,7 @@ testthat::test_that(
 		fittedModel <- structure(list(id = 1L), class = "plpModel")
 		testthat::local_mocked_bindings(
 			splitData = function(plpData, population, splitSettings) {
+				splitPopulation <<- population
 				list(Train = makeMockTrainData(
 					plpData = plpData,
 					population = population
@@ -181,6 +183,23 @@ testthat::test_that(
 			expected = defaultHyperParameters
 		)
 		testthat::expect_identical(object = fitArguments$analysisId, expected = 1L)
+		testthat::expect_true(
+			object = all(c("subjectId", "cohortStartDate") %in% names(
+				splitPopulation
+			))
+		)
+		testthat::expect_identical(
+			object = splitPopulation$subjectId,
+			expected = c(101, 102, 103, 104)
+		)
+		testthat::expect_identical(
+			object = splitPopulation$cohortStartDate,
+			expected = as.Date(rep("2020-01-01", 4))
+		)
+		testthat::expect_s3_class(
+			object = attr(splitPopulation, "metaData")$populationSettings,
+			class = "populationSettings"
+		)
 		testthat::expect_identical(object = population, expected = originalPopulation)
 		testthat::expect_identical(
 			object = OmopCate:::collectTable(cateData$covariates),

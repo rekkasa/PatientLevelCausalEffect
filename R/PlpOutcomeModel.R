@@ -48,13 +48,27 @@ validatePlpPredictionPopulation <- function(data, population) {
 	invisible(population)
 }
 
-createPlpPopulation <- function(population, riskWindowEnd) {
+createPlpPopulation <- function(
+	population,
+	dataPopulation,
+	riskWindowStart,
+	riskWindowEnd
+) {
 	plpPopulation <- as.data.frame(population, stringsAsFactors = FALSE)
+	dataPopulation <- collectTable(dataPopulation)
+	dataRows <- match(x = plpPopulation$rowId, table = dataPopulation$rowId)
+	plpPopulation$subjectId <- dataPopulation$subjectId[dataRows]
+	plpPopulation$cohortStartDate <- dataPopulation$indexDate[dataRows]
 	attr(plpPopulation, "metaData") <- list(
 		outcomeId = NA_integer_,
 		targetId = NA_integer_,
 		restrictPlpDataSettings = NULL,
-		populationSettings = list(riskWindowEnd = riskWindowEnd),
+		populationSettings =
+			PatientLevelPrediction::createStudyPopulationSettings(
+				riskWindowStart = riskWindowStart,
+				riskWindowEnd = riskWindowEnd,
+				requireTimeAtRisk = FALSE
+			),
 		attrition = NULL
 	)
 	plpPopulation
@@ -135,6 +149,7 @@ PlpOutcomeModel <- R6::R6Class(
 		hyperParameterSettings = NULL,
 		plpModel = NULL,
 		featureSchema = NULL,
+		riskWindowStart = NULL,
 		riskWindowEnd = NULL
 	),
 	public = list(
@@ -175,10 +190,13 @@ PlpOutcomeModel <- R6::R6Class(
 					)
 					validatePlpOutputDirectory(outputDirectory = outputDirectory)
 					featureSchema <- createFeatureSchema(covariateRef = data$covariateRef)
+					riskWindowStart <- data@studySettings$riskWindowStart
 					riskWindowEnd <- data@studySettings$riskWindowEnd
 					plpData <- createPlpData(data = data)
 					plpPopulation <- createPlpPopulation(
 						population = population,
+						dataPopulation = data@population,
+						riskWindowStart = riskWindowStart,
 						riskWindowEnd = riskWindowEnd
 					)
 					splitSettings <- PatientLevelPrediction::createDefaultSplitSetting(
@@ -213,6 +231,7 @@ PlpOutcomeModel <- R6::R6Class(
 					}
 					private$plpModel <- fittedModel
 					private$featureSchema <- featureSchema
+					private$riskWindowStart <- riskWindowStart
 					private$riskWindowEnd <- riskWindowEnd
 					logPlpOutcomeModelEvent(
 						level = "info",
@@ -257,6 +276,8 @@ PlpOutcomeModel <- R6::R6Class(
 					plpData <- createPlpData(data = data)
 					plpPopulation <- createPlpPopulation(
 						population = population,
+						dataPopulation = data@population,
+						riskWindowStart = private$riskWindowStart,
 						riskWindowEnd = private$riskWindowEnd
 					)
 					predictions <- PatientLevelPrediction::predictPlp(

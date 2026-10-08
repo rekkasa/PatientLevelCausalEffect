@@ -333,6 +333,7 @@ testthat::test_that(
 		resourceState <- new.env(parent = emptyenv())
 		resourceState$disconnected <- FALSE
 		resourceState$dropped <- FALSE
+		resourceState$sql <- NULL
 		testthat::local_mocked_bindings(
 			connect = function(connectionDetails) {
 				structure(.Data = list(), class = "fake")
@@ -343,6 +344,7 @@ testthat::test_that(
 			insertTable = function(...) invisible(NULL),
 			executeSql = function(...) {
 				resourceState$dropped <- TRUE
+				resourceState$sql <- list(...)
 				invisible(NULL)
 			},
 			.package = "DatabaseConnector"
@@ -388,6 +390,10 @@ testthat::test_that(
 		testthat::expect_true(object = is.double(populationIds))
 		testthat::expect_true(object = all(outcomeIds %in% populationIds))
 		testthat::expect_true(object = resourceState$dropped)
+		testthat::expect_identical(
+			object = resourceState$sql$sql,
+			expected = "DROP TABLE omopcate_population"
+		)
 		testthat::expect_true(object = resourceState$disconnected)
 	}
 )

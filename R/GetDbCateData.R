@@ -168,6 +168,7 @@ insertSourceTable <- function(
 }
 
 dropSourceTable <- function(connection, tableName) {
+	tableName <- sub(pattern = "^#", replacement = "", x = tableName)
 	DatabaseConnector::executeSql(
 		connection = connection,
 		sql = stringr::str_c("DROP TABLE ", tableName),
