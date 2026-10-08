@@ -43,7 +43,15 @@ coerceTrainingDays <- function(values, argumentName, allowMissing = FALSE) {
 	as.integer(values)
 }
 
-validateTrainingPopulation <- function(trainingPopulation) {
+validateTrainingPopulation <- function(
+	trainingPopulation,
+	requireBothTreatmentArms = TRUE
+) {
+	if (!is.logical(requireBothTreatmentArms) ||
+		length(requireBothTreatmentArms) != 1L ||
+		is.na(requireBothTreatmentArms)) {
+		rlang::abort("requireBothTreatmentArms must be a scalar logical.")
+	}
 	if (!is.data.frame(trainingPopulation)) {
 		rlang::abort("trainingPopulation must be a data.frame.")
 	}
@@ -75,7 +83,8 @@ validateTrainingPopulation <- function(trainingPopulation) {
 		values = trainingPopulation$treatment,
 		argumentName = "trainingPopulation$treatment"
 	)
-	if (!all(c(0, 1) %in% trainingPopulation$treatment)) {
+	if (requireBothTreatmentArms &&
+		!all(c(0, 1) %in% trainingPopulation$treatment)) {
 		rlang::abort(
 			"trainingPopulation$treatment must contain both treatment arms."
 		)

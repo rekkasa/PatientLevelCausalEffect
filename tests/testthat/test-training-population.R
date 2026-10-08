@@ -221,6 +221,47 @@ testthat::test_that(
 )
 
 testthat::test_that(
+	desc = "training validation permits selected one-arm populations when requested",
+	code = {
+		oneArmPopulation <- data.frame(
+			rowId = c(1, 2),
+			treatment = c(1L, 1L),
+			outcomeCount = c(1L, 0L),
+			timeAtRisk = c(10L, 10L),
+			daysToEvent = c(5L, NA_integer_),
+			survivalTime = c(5L, 10L)
+		)
+		testthat::expect_error(
+			object = OmopCate:::validateTrainingPopulation(
+				trainingPopulation = oneArmPopulation
+			),
+			regexp = "both treatment arms"
+		)
+		testthat::expect_invisible(
+			OmopCate:::validateTrainingPopulation(
+				trainingPopulation = oneArmPopulation,
+				requireBothTreatmentArms = FALSE
+			)
+		)
+		oneArmPopulation$outcomeCount[] <- 1L
+		testthat::expect_error(
+			object = OmopCate:::validateTrainingPopulation(
+				trainingPopulation = oneArmPopulation,
+				requireBothTreatmentArms = FALSE
+			),
+			regexp = "both outcome classes"
+		)
+		testthat::expect_error(
+			object = OmopCate:::validateTrainingPopulation(
+				trainingPopulation = oneArmPopulation,
+				requireBothTreatmentArms = 1L
+			),
+			regexp = "requireBothTreatmentArms"
+		)
+	}
+)
+
+testthat::test_that(
 	desc = "training population rejects invalid follow-up dates",
 	code = {
 		population <- makeTrainingPopulation()
