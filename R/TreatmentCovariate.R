@@ -1,3 +1,21 @@
+validateTreatmentColumns <- function(table, required, tableName) {
+	actual <- names(table)
+	if (!all(required %in% actual)) {
+		rlang::abort(
+			stringr::str_c(
+				tableName,
+				" must have columns: ",
+				stringr::str_c(required, collapse = ", ")
+			)
+		)
+	}
+	invisible(table)
+}
+
+createTreatmentRows <- function(table, rowCount) {
+	table[rep.int(NA_integer_, rowCount), , drop = FALSE]
+}
+
 #' Add treatment as an S-learner covariate
 #'
 #' @param data An open, valid `CateData` object.
@@ -20,17 +38,17 @@ addTreatmentAsCovariate <- function(data) {
 	covariates <- collectTable(data$covariates)
 	covariateRef <- collectTable(data$covariateRef)
 	analysisRef <- collectTable(data$analysisRef)
-	validateRequiredColumns(
+	validateTreatmentColumns(
 		table = covariates,
 		required = c("rowId", "covariateId", "covariateValue"),
 		tableName = "covariates"
 	)
-	validateRequiredColumns(
+	validateTreatmentColumns(
 		table = covariateRef,
 		required = c("covariateId", "covariateName", "analysisId", "conceptId"),
 		tableName = "covariateRef"
 	)
-	validateRequiredColumns(
+	validateTreatmentColumns(
 		table = analysisRef,
 		required = c(
 			"analysisId", "analysisName", "domainId", "startDay", "endDay",
@@ -50,32 +68,39 @@ addTreatmentAsCovariate <- function(data) {
 	}
 
 	treatedRows <- population$treatment == 1L
-	treatmentCovariates <- data.frame(
-		rowId = population$rowId[treatedRows],
-		covariateId = rep.int(
-			x = treatmentCovariateId,
-			times = sum(treatedRows)
-		),
-		covariateValue = rep.int(x = 1, times = sum(treatedRows)),
-		stringsAsFactors = FALSE
+	treatedRowCount <- sum(treatedRows)
+	treatmentCovariates <- createTreatmentRows(
+		table = covariates,
+		rowCount = treatedRowCount
 	)
-	treatmentCovariateRef <- data.frame(
-		covariateId = treatmentCovariateId,
-		covariateName = treatmentName,
-		analysisId = treatmentAnalysisId,
-		conceptId = 0,
-		stringsAsFactors = FALSE
+	treatmentCovariates$rowId <- population$rowId[treatedRows]
+	treatmentCovariates$covariateId <- rep.int(
+		x = treatmentCovariateId,
+		times = treatedRowCount
 	)
-	treatmentAnalysisRef <- data.frame(
-		analysisId = treatmentAnalysisId,
-		analysisName = treatmentName,
-		domainId = treatmentName,
-		startDay = 0,
-		endDay = 0,
-		isBinary = "Y",
-		missingMeansZero = "Y",
-		stringsAsFactors = FALSE
+	treatmentCovariates$covariateValue <- rep.int(
+		x = 1,
+		times = treatedRowCount
 	)
+	treatmentCovariateRef <- createTreatmentRows(
+		table = covariateRef,
+		rowCount = 1L
+	)
+	treatmentCovariateRef$covariateId <- treatmentCovariateId
+	treatmentCovariateRef$covariateName <- treatmentName
+	treatmentCovariateRef$analysisId <- treatmentAnalysisId
+	treatmentCovariateRef$conceptId <- 0
+	treatmentAnalysisRef <- createTreatmentRows(
+		table = analysisRef,
+		rowCount = 1L
+	)
+	treatmentAnalysisRef$analysisId <- treatmentAnalysisId
+	treatmentAnalysisRef$analysisName <- treatmentName
+	treatmentAnalysisRef$domainId <- treatmentName
+	treatmentAnalysisRef$startDay <- 0
+	treatmentAnalysisRef$endDay <- 0
+	treatmentAnalysisRef$isBinary <- "Y"
+	treatmentAnalysisRef$missingMeansZero <- "Y"
 
 	DBI::dbWithTransaction(
 		conn = data,
