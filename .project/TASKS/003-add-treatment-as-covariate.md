@@ -1,6 +1,10 @@
 # Batch 003 - Add Treatment as Covariate
 
-**Status:** Approved
+**Status:** Superseded by Batch 004
+
+The in-place mutation contract in this task is superseded by
+`.project/TASKS/004-nonmutating-treatment-covariate.md`. The implementation
+must leave caller-owned `CateData` unchanged and return an independent copy.
 
 ## Objective
 

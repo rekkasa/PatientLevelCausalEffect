@@ -1,0 +1,346 @@
+makeSLearnerModelSettings <- function(modelType = "binary") {
+	structure(
+		.Data = list(
+			fitFunction = "fit",
+			param = list(),
+			settings = list(modelType = modelType)
+		),
+		class = "modelSettings"
+	)
+}
+
+makeSLearnerData <- function(covariateIds = c(101, 102)) {
+	covariateData <- FeatureExtraction::createEmptyCovariateData(
+		cohortIds = 1L,
+		aggregated = FALSE,
+		temporal = FALSE
+	)
+	covariateRows <- expand.grid(
+		rowId = c(1, 2, 3, 4),
+		covariateId = covariateIds,
+		KEEP.OUT.ATTRS = FALSE,
+		stringsAsFactors = FALSE
+	)
+	covariateData$covariates <- data.frame(
+		rowId = as.numeric(covariateRows$rowId),
+		covariateId = as.numeric(covariateRows$covariateId),
+		covariateValue = rep(1, nrow(covariateRows))
+	)
+	covariateData$covariateRef <- data.frame(
+		covariateId = as.numeric(covariateIds),
+		covariateName = paste0("Covariate ", covariateIds),
+		analysisId = as.numeric(seq_along(covariateIds)),
+		conceptId = rep(0, length(covariateIds)),
+		stringsAsFactors = FALSE
+	)
+	covariateData$analysisRef <- data.frame(
+		analysisId = as.numeric(seq_along(covariateIds)),
+		analysisName = paste0("Analysis ", covariateIds),
+		domainId = rep("Condition", length(covariateIds)),
+		startDay = rep(0, length(covariateIds)),
+		endDay = rep(0, length(covariateIds)),
+		isBinary = rep("Y", length(covariateIds)),
+		missingMeansZero = rep("Y", length(covariateIds)),
+		stringsAsFactors = FALSE
+	)
+	population <- data.frame(
+		rowId = c(1, 2, 3, 4),
+		subjectId = c(101, 102, 103, 104),
+		treatment = c(1L, 1L, 0L, 0L),
+		cohortDefinitionId = c(10, 10, 20, 20),
+		indexDate = as.Date(rep("2020-01-01", 4)),
+		cohortEndDate = as.Date(rep("2020-01-20", 4)),
+		observationPeriodStartDate = as.Date(rep("2019-01-01", 4)),
+		observationPeriodEndDate = as.Date(rep("2020-01-31", 4)),
+		followUpEndDate = as.Date(rep("2020-01-20", 4))
+	)
+	outcomes <- data.frame(
+		rowId = c(1, 3),
+		outcomeId = c(30, 30),
+		outcomeDate = as.Date(c("2020-01-06", "2020-01-06")),
+		daysToEvent = c(5L, 5L)
+	)
+	OmopCate:::newCateData(
+		covariateData = covariateData,
+		population = population,
+		outcomes = outcomes,
+		studySettings = createCateStudySettings(
+			targetId = 10L,
+			comparatorId = 20L,
+			outcomeIds = 30L,
+			riskWindowEnd = 14L
+		)
+	)
+}
+
+makeSLearnerMockTrainData <- function(plpData, population) {
+	list(
+		covariateData = plpData$covariateData,
+		labels = population,
+		folds = data.frame(rowId = population$rowId, index = 1L)
+	)
+}
+
+testthat::test_that(
+	desc = "SLearner fits, saves its model, and predicts counterfactual risks",
+	code = {
+		cateData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(cateData))
+		originalPopulation <- OmopCate:::collectTable(cateData@population)
+		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
+		fitContainsTreatment <- FALSE
+		savedPath <- NULL
+		events <- character()
+		fittedModel <- structure(list(id = 1L), class = "plpModel")
+		testthat::local_mocked_bindings(
+			logCateEvent = function(level, event, fields) {
+				events <<- c(events, event)
+			},
+			.package = "OmopCate"
+		)
+		testthat::local_mocked_bindings(
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeSLearnerMockTrainData(
+					plpData = plpData,
+					population = population
+				))
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				covariates <- dplyr::collect(trainData$covariateData$covariates)
+				fitContainsTreatment <<- 999 %in% covariates$covariateId
+				fittedModel
+			},
+			savePlpModel = function(plpModel, dirPath) {
+				savedPath <<- dirPath
+				dir.create(path = dirPath, recursive = TRUE)
+				file.create(file.path(dirPath, "mock-model"))
+				dirPath
+			},
+			predictPlp = function(plpModel, plpData, population, timepoint) {
+				covariates <- dplyr::collect(plpData$covariateData$covariates)
+				treatmentRows <- covariates$rowId[
+					covariates$covariateId == 999
+				]
+				allTreated <- all(population$rowId %in% treatmentRows)
+				riskByRowId <- if (allTreated) {
+					c("1" = 0.1, "4" = 0.2)
+				} else {
+					c("1" = 0.4, "4" = 0.5)
+				}
+				returnedRowIds <- rev(population$rowId)
+				data.frame(
+					rowId = returnedRowIds,
+					value = unname(riskByRowId[as.character(returnedRowIds)])
+				)
+			},
+			.package = "PatientLevelPrediction"
+		)
+		settings <- createSLearnerSettings(
+			outcomeId = 30L,
+			modelSettings = makeSLearnerModelSettings()
+		)
+		learner <- createCateLearner(cateSettings = settings)
+		outputDirectory <- tempfile(pattern = "s-learner-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+
+		testthat::expect_false(object = learner$isFitted())
+		testthat::expect_error(
+			object = learner$getModel(),
+			regexp = "Call fit"
+		)
+		testthat::expect_identical(
+			object = learner$fit(
+				data = cateData,
+				outputDirectory = outputDirectory
+			),
+			expected = learner
+		)
+		testthat::expect_true(object = learner$isFitted())
+		testthat::expect_identical(
+			object = learner$getModel(),
+			expected = fittedModel
+		)
+		testthat::expect_true(object = fitContainsTreatment)
+		testthat::expect_identical(
+			object = savedPath,
+			expected = file.path(outputDirectory, "model")
+		)
+		testthat::expect_true(object = file.exists(file.path(savedPath, "mock-model")))
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData@population),
+			expected = originalPopulation
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData$covariates),
+			expected = originalCovariates
+		)
+
+		predictionPopulation <- data.frame(
+			rowId = c(4, 1),
+			unused = c("a", "b")
+		)
+		result <- learner$predict(data = cateData, population = predictionPopulation)
+		testthat::expect_equal(
+			object = result,
+			expected = data.frame(
+				rowId = c(4, 1),
+				mu0 = c(0.5, 0.4),
+				mu1 = c(0.2, 0.1),
+				cate = c(0.3, 0.3)
+			)
+		)
+		testthat::expect_identical(
+			object = predictionPopulation,
+			expected = data.frame(
+				rowId = c(4, 1),
+				unused = c("a", "b")
+			)
+		)
+		testthat::expect_true(object = all(c(
+			"s_learner.fit.started",
+			"s_learner.fit.completed",
+			"s_learner.predict.started",
+			"s_learner.predict.completed"
+		) %in% events))
+	}
+)
+
+testthat::test_that(
+	desc = "SLearner warns for unsupported interactions and preserves fitted state",
+	code = {
+		cateData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(cateData))
+		fitCount <- 0L
+		saveCount <- 0L
+		testthat::local_mocked_bindings(
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeSLearnerMockTrainData(
+					plpData = plpData,
+					population = population
+				))
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				fitCount <<- fitCount + 1L
+				structure(list(id = fitCount), class = "plpModel")
+			},
+			savePlpModel = function(plpModel, dirPath) {
+				saveCount <<- saveCount + 1L
+				if (saveCount == 2L) {
+					rlang::abort("model saving failed")
+				}
+				dir.create(path = dirPath, recursive = TRUE)
+				dirPath
+			},
+			.package = "PatientLevelPrediction"
+		)
+		settings <- createSLearnerSettings(
+			outcomeId = 30L,
+			modelSettings = makeSLearnerModelSettings(),
+			interactionCovariateIds = 9999L
+		)
+		learner <- createCateLearner(cateSettings = settings)
+		firstDirectory <- tempfile(pattern = "s-learner-")
+		secondDirectory <- tempfile(pattern = "s-learner-")
+		withr::defer(expr = unlink(firstDirectory, recursive = TRUE))
+		withr::defer(expr = unlink(secondDirectory, recursive = TRUE))
+
+		testthat::expect_warning(
+			object = learner$fit(
+				data = cateData,
+				outputDirectory = firstDirectory
+			),
+			regexp = "interactions are not yet supported"
+		)
+		firstModel <- learner$getModel()
+		testthat::expect_warning(
+			object = testthat::expect_error(
+				learner$fit(
+					data = cateData,
+					outputDirectory = secondDirectory
+				),
+				regexp = "model saving failed"
+			),
+			regexp = "interactions are not yet supported"
+		)
+		testthat::expect_true(object = learner$isFitted())
+		testthat::expect_identical(object = learner$getModel(), expected = firstModel)
+	}
+)
+
+testthat::test_that(
+	desc = "SLearner rejects invalid prediction requests and incompatible schemas",
+	code = {
+		cateData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(cateData))
+		settings <- createSLearnerSettings(
+			outcomeId = 30L,
+			modelSettings = makeSLearnerModelSettings()
+		)
+		unfittedLearner <- createCateLearner(cateSettings = settings)
+		testthat::expect_error(
+			object = unfittedLearner$predict(
+				data = cateData,
+				population = data.frame(rowId = 1)
+			),
+			regexp = "Call fit"
+		)
+
+		testthat::local_mocked_bindings(
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeSLearnerMockTrainData(
+					plpData = plpData,
+					population = population
+				))
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				structure(list(), class = "plpModel")
+			},
+			savePlpModel = function(plpModel, dirPath) {
+				dir.create(path = dirPath, recursive = TRUE)
+				dirPath
+			},
+			predictPlp = function(plpModel, plpData, population, timepoint) {
+				data.frame(rowId = population$rowId, value = 0.5)
+			},
+			.package = "PatientLevelPrediction"
+		)
+		learner <- createCateLearner(cateSettings = settings)
+		outputDirectory <- tempfile(pattern = "s-learner-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		learner$fit(data = cateData, outputDirectory = outputDirectory)
+		testthat::expect_error(
+			object = learner$predict(
+				data = cateData,
+				population = data.frame(rowId = c(1, 1))
+			),
+			regexp = "rowId"
+		)
+		mismatchedData <- makeSLearnerData(covariateIds = c(101, 102, 103))
+		withr::defer(expr = Andromeda::close(mismatchedData))
+		testthat::expect_error(
+			object = learner$predict(
+				data = mismatchedData,
+				population = data.frame(rowId = c(1, 4))
+			),
+			regexp = "Feature schema mismatch"
+		)
+	}
+)

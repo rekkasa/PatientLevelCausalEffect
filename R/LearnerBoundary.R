@@ -16,7 +16,183 @@ MetaLearner <- R6::R6Class(
 
 SLearner <- R6::R6Class(
 	classname = "SLearner",
-	inherit = MetaLearner
+	inherit = MetaLearner,
+	private = list(
+		outcomeModel = NULL,
+		plpModel = NULL
+	),
+	public = list(
+		fit = function(data, outputDirectory) {
+			preparedData <- NULL
+			startTime <- proc.time()[["elapsed"]]
+			logSLearnerEvent(
+				level = "info",
+				event = "s_learner.fit.started",
+				fields = list(learner_type = "S")
+			)
+			on.exit(
+				if (!is.null(preparedData)) {
+					closeLocalStore(covariateData = preparedData)
+				},
+				add = TRUE
+			)
+			tryCatch(
+				expr = {
+					settings <- self$getSettings()
+					validateLearnerSettings(cateSettings = settings)
+					validateCateData(
+						data = data,
+						purpose = "training",
+						outcomeId = settings$outcomeId
+					)
+					validatePlpOutputDirectory(outputDirectory = outputDirectory)
+					if (!is.null(settings$interactionCovariateIds)) {
+						warning(
+							"Treatment-covariate interactions are not yet supported and will be ignored.",
+							call. = FALSE
+						)
+					}
+					trainingPopulation <- deriveTrainingPopulation(
+						data = data,
+						outcomeId = settings$outcomeId
+					)
+					preparedData <- addTreatmentAsCovariate(data = data)
+					outcomeModel <- PlpOutcomeModel$new(
+						modelSettings = settings$modelSettings,
+						hyperParameterSettings = settings$hyperParameterSettings
+					)
+					plpModel <- outcomeModel$fit(
+						data = preparedData,
+						population = trainingPopulation,
+						outputDirectory = outputDirectory
+					)
+					PatientLevelPrediction::savePlpModel(
+						plpModel = plpModel,
+						dirPath = file.path(outputDirectory, "model")
+					)
+					private$outcomeModel <- outcomeModel
+					private$plpModel <- plpModel
+					logSLearnerEvent(
+						level = "info",
+						event = "s_learner.fit.completed",
+						fields = list(
+							learner_type = "S",
+							outcome_id = settings$outcomeId,
+							row_count = nrow(trainingPopulation),
+							elapsed_seconds = proc.time()[["elapsed"]] - startTime
+						)
+					)
+					invisible(self)
+				},
+				error = function(error) {
+					logSLearnerEvent(
+						level = "error",
+						event = "s_learner.fit.failed",
+						fields = list(learner_type = "S")
+					)
+					stop(error)
+				}
+			)
+		},
+		predict = function(data, population) {
+			preparedData <- NULL
+			comparatorData <- NULL
+			targetData <- NULL
+			startTime <- proc.time()[["elapsed"]]
+			logSLearnerEvent(
+				level = "info",
+				event = "s_learner.predict.started",
+				fields = list(learner_type = "S")
+			)
+			on.exit(
+				if (!is.null(preparedData)) {
+					closeLocalStore(covariateData = preparedData)
+				},
+				add = TRUE
+			)
+			on.exit(
+				if (!is.null(comparatorData)) {
+					closeLocalStore(covariateData = comparatorData)
+				},
+				add = TRUE
+			)
+			on.exit(
+				if (!is.null(targetData)) {
+					closeLocalStore(covariateData = targetData)
+				},
+				add = TRUE
+			)
+			tryCatch(
+				expr = {
+					validateFittedState(isFitted = self$isFitted())
+					validateCateData(data = data, purpose = "prediction")
+					validatePlpPredictionPopulation(
+						data = data,
+						population = population
+					)
+					preparedData <- addTreatmentAsCovariate(data = data)
+					comparatorData <- setTreatment(
+						data = preparedData,
+						setTo = 0L
+					)
+					targetData <- setTreatment(
+						data = preparedData,
+						setTo = 1L
+					)
+					mu0 <- private$outcomeModel$predictRisk(
+						data = comparatorData,
+						population = population
+					)
+					mu1 <- private$outcomeModel$predictRisk(
+						data = targetData,
+						population = population
+					)
+					validateProbabilities(
+						rowIds = population$rowId,
+						mu0 = mu0,
+						mu1 = mu1
+					)
+					cate <- mu0 - mu1
+					if (anyNA(cate) || !all(is.finite(cate)) ||
+						any(cate < -1 | cate > 1)) {
+						rlang::abort("cate must contain finite values in [-1, 1].")
+					}
+					result <- data.frame(
+						rowId = population$rowId,
+						mu0 = mu0,
+						mu1 = mu1,
+						cate = cate,
+						stringsAsFactors = FALSE
+					)
+					logSLearnerEvent(
+						level = "info",
+						event = "s_learner.predict.completed",
+						fields = list(
+							learner_type = "S",
+							row_count = nrow(result),
+							elapsed_seconds = proc.time()[["elapsed"]] - startTime
+						)
+					)
+					result
+				},
+				error = function(error) {
+					logSLearnerEvent(
+						level = "error",
+						event = "s_learner.predict.failed",
+						fields = list(learner_type = "S")
+					)
+					stop(error)
+				}
+			)
+		},
+		getModel = function() {
+			validateFittedState(isFitted = self$isFitted())
+			private$plpModel
+		},
+		isFitted = function() {
+			!is.null(private$outcomeModel) && !is.null(private$plpModel)
+		}
+	)
 )
 
 TLearner <- R6::R6Class(
@@ -71,6 +247,14 @@ validateLearnerSettings <- function(cateSettings) {
 	invisible(cateSettings)
 }
 
+logSLearnerEvent <- function(level, event, fields) {
+	try(
+		expr = logCateEvent(level = level, event = event, fields = fields),
+		silent = TRUE
+	)
+	invisible(NULL)
+}
+
 newConfiguredLearner <- function(learnerClass, cateSettings) {
 	learnerClass$new(cateSettings = cateSettings)
 }
@@ -79,8 +263,8 @@ newConfiguredLearner <- function(learnerClass, cateSettings) {
 #'
 #' @param cateSettings An `SLearnerSettings` or `TLearnerSettings` object.
 #' @returns A configured, unfitted `SLearner` or `TLearner` R6 object.
-#' @details Fitting and prediction methods are intentionally deferred to the
-#'   subsequent learner implementation.
+#' @details S-learners support fitting and counterfactual prediction. T-learner
+#'   fitting and prediction remain unavailable.
 #' @examples
 #' model <- structure(
 #'   .Data = list(fitFunction = "fit", param = list(),

@@ -19,9 +19,9 @@ createTreatmentRows <- function(table, rowCount) {
 #' Add treatment as an S-learner covariate
 #'
 #' @param data An open, valid `CateData` object.
-#' @returns The same open `CateData` object with the treatment covariate added.
-#' @details This internal helper mutates `data` in place. Callers that need to
-#'   preserve their data must first make an independent copy.
+#' @returns A new open `CateData` object with the treatment covariate added.
+#' @details This internal helper leaves `data` unchanged and returns an
+#'   independent copy backed by a separate Andromeda store.
 addTreatmentAsCovariate <- function(data) {
 	treatmentCovariateId <- 999
 	treatmentAnalysisId <- 999
@@ -34,10 +34,18 @@ addTreatmentAsCovariate <- function(data) {
 	) {
 		rlang::abort("data must contain non-temporal, non-aggregated covariates.")
 	}
-	population <- collectTable(data@population)
-	covariates <- collectTable(data$covariates)
-	covariateRef <- collectTable(data$covariateRef)
-	analysisRef <- collectTable(data$analysisRef)
+	workingData <- copyCateData(data = data)
+	ownershipTransferred <- FALSE
+	on.exit(
+		if (!ownershipTransferred) {
+			closeLocalStore(covariateData = workingData)
+		},
+		add = TRUE
+	)
+	population <- collectTable(workingData@population)
+	covariates <- collectTable(workingData$covariates)
+	covariateRef <- collectTable(workingData$covariateRef)
+	analysisRef <- collectTable(workingData$analysisRef)
 	validateTreatmentColumns(
 		table = covariates,
 		required = c("rowId", "covariateId", "covariateValue"),
@@ -103,23 +111,174 @@ addTreatmentAsCovariate <- function(data) {
 	treatmentAnalysisRef$missingMeansZero <- "Y"
 
 	DBI::dbWithTransaction(
-		conn = data,
+		conn = workingData,
 		code = {
 			if (nrow(treatmentCovariates) > 0L) {
 				Andromeda::appendToTable(
-					tbl = data$covariates,
+					tbl = workingData$covariates,
 					data = treatmentCovariates
 				)
 			}
 			Andromeda::appendToTable(
-				tbl = data$covariateRef,
+				tbl = workingData$covariateRef,
 				data = treatmentCovariateRef
 			)
 			Andromeda::appendToTable(
-				tbl = data$analysisRef,
+				tbl = workingData$analysisRef,
 				data = treatmentAnalysisRef
 			)
 		}
 	)
-	data
+	ownershipTransferred <- TRUE
+	workingData
+}
+
+validateTreatmentSetTo <- function(setTo) {
+	valid <- is.numeric(setTo) && is.null(dim(setTo)) && length(setTo) == 1L &&
+		!is.na(setTo) && is.finite(setTo) && setTo == floor(setTo) &&
+		setTo %in% c(0, 1)
+	if (!valid) {
+		rlang::abort("setTo must be one whole-number value equal to 0 or 1.")
+	}
+	as.integer(setTo)
+}
+
+validatePreparedTreatmentData <- function(data) {
+	treatmentCovariateId <- 999
+	treatmentAnalysisId <- 999
+	treatmentName <- "Treatment"
+
+	validateCateData(data = data, purpose = "prediction")
+	population <- collectTable(data@population)
+	covariates <- collectTable(data$covariates)
+	covariateRef <- collectTable(data$covariateRef)
+	analysisRef <- collectTable(data$analysisRef)
+	validateTreatmentColumns(
+		table = covariates,
+		required = c("rowId", "covariateId", "covariateValue"),
+		tableName = "covariates"
+	)
+	validateTreatmentColumns(
+		table = covariateRef,
+		required = c("covariateId", "covariateName", "analysisId", "conceptId"),
+		tableName = "covariateRef"
+	)
+	validateTreatmentColumns(
+		table = analysisRef,
+		required = c(
+			"analysisId", "analysisName", "domainId", "startDay", "endDay",
+			"isBinary", "missingMeansZero"
+		),
+		tableName = "analysisRef"
+	)
+	treatmentCovariateRef <- covariateRef[
+		covariateRef$covariateId == treatmentCovariateId,
+		,
+		drop = FALSE
+	]
+	treatmentAnalysisRef <- analysisRef[
+		analysisRef$analysisId == treatmentAnalysisId,
+		,
+		drop = FALSE
+	]
+	validCovariateRef <- nrow(treatmentCovariateRef) == 1L &&
+		isTRUE(all(treatmentCovariateRef$covariateName == treatmentName)) &&
+		isTRUE(all(treatmentCovariateRef$analysisId == treatmentAnalysisId)) &&
+		isTRUE(all(treatmentCovariateRef$conceptId == 0)) &&
+		sum(covariateRef$analysisId == treatmentAnalysisId, na.rm = TRUE) == 1L &&
+		sum(covariateRef$covariateName == treatmentName, na.rm = TRUE) == 1L
+	validAnalysisRef <- nrow(treatmentAnalysisRef) == 1L &&
+		isTRUE(all(treatmentAnalysisRef$analysisName == treatmentName)) &&
+		isTRUE(all(treatmentAnalysisRef$domainId == treatmentName)) &&
+		isTRUE(all(treatmentAnalysisRef$startDay == 0)) &&
+		isTRUE(all(treatmentAnalysisRef$endDay == 0)) &&
+		isTRUE(all(treatmentAnalysisRef$isBinary == "Y")) &&
+		isTRUE(all(treatmentAnalysisRef$missingMeansZero == "Y")) &&
+		sum(analysisRef$analysisName == treatmentName, na.rm = TRUE) == 1L
+	if (!validCovariateRef || !validAnalysisRef) {
+		rlang::abort("data must contain canonical Treatment covariate metadata.")
+	}
+	treatmentCovariates <- covariates[
+		covariates$covariateId == treatmentCovariateId,
+		,
+		drop = FALSE
+	]
+	treatedRowIds <- population$rowId[population$treatment == 1L]
+	validCovariates <- nrow(treatmentCovariates) == length(treatedRowIds) &&
+		!anyDuplicated(treatmentCovariates$rowId) &&
+		setequal(treatmentCovariates$rowId, treatedRowIds) &&
+		is.numeric(treatmentCovariates$covariateValue) &&
+		!anyNA(treatmentCovariates$covariateValue) &&
+		all(is.finite(treatmentCovariates$covariateValue)) &&
+		all(treatmentCovariates$covariateValue == 1)
+	if (!validCovariates) {
+		rlang::abort("data must contain canonical sparse Treatment covariate values.")
+	}
+	list(population = population, covariates = covariates)
+}
+
+#' Set the treatment covariate for counterfactual prediction
+#'
+#' @param data An open, treatment-prepared `CateData` object.
+#' @param setTo The binary treatment value to assign to every population row.
+#' @returns A new open `CateData` object with counterfactual treatment values.
+#' @details This internal helper leaves `data` unchanged and returns an
+#'   independent copy backed by a separate Andromeda store.
+setTreatment <- function(data, setTo) {
+	treatmentCovariateId <- 999
+	validatedSetTo <- validateTreatmentSetTo(setTo = setTo)
+	preparedData <- validatePreparedTreatmentData(data = data)
+	workingData <- copyCateData(data = data)
+	ownershipTransferred <- FALSE
+	on.exit(
+		if (!ownershipTransferred) {
+			closeLocalStore(covariateData = workingData)
+		},
+		add = TRUE
+	)
+	counterfactualPopulation <- preparedData$population
+	counterfactualPopulation$treatment <- rep.int(
+		x = validatedSetTo,
+		times = nrow(counterfactualPopulation)
+	)
+	treatedRowIds <- if (validatedSetTo == 1L) {
+		counterfactualPopulation$rowId
+	} else {
+		numeric()
+	}
+	treatmentCovariates <- createTreatmentRows(
+		table = preparedData$covariates,
+		rowCount = length(treatedRowIds)
+	)
+	if (length(treatedRowIds) > 0L) {
+		treatmentCovariates$rowId <- treatedRowIds
+		treatmentCovariates$covariateId <- rep.int(
+			x = treatmentCovariateId,
+			times = length(treatedRowIds)
+		)
+		treatmentCovariates$covariateValue <- rep.int(
+			x = 1,
+			times = length(treatedRowIds)
+		)
+	}
+	DBI::dbWithTransaction(
+		conn = workingData,
+		code = {
+			DBI::dbExecute(
+				conn = workingData,
+				statement = "DELETE FROM covariates WHERE covariateId = ?",
+				params = list(treatmentCovariateId)
+			)
+			if (nrow(treatmentCovariates) > 0L) {
+				Andromeda::appendToTable(
+					tbl = workingData$covariates,
+					data = treatmentCovariates
+				)
+			}
+		}
+	)
+	workingData@population <- counterfactualPopulation
+	validateCateData(data = workingData, purpose = "prediction")
+	ownershipTransferred <- TRUE
+	workingData
 }

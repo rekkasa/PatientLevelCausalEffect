@@ -7,9 +7,8 @@
 Add the current binary treatment assignment in a `CateData` population as a
 FeatureExtraction-compatible sparse covariate for use by an S-learner.
 
-The function is an internal mutating helper. It modifies the supplied
-`CateData` object in place. A caller that must preserve its input, such as the
-enclosing S-learner, must first create an independent copy.
+The function is an internal non-mutating helper. It creates an independent
+`CateData` copy, adds the treatment feature to that copy, and returns it.
 
 ## Signature
 
@@ -86,17 +85,19 @@ Consequently, invoking the function twice on the same object is an error.
 
 ## Output
 
-On success, the function visibly returns the same open `CateData` object
-supplied through `data`.
+On success, the function returns a new open `CateData` object. The supplied
+object remains unchanged and open.
 
 The returned object:
 
-- uses the same Andromeda backing store;
+- uses an independent Andromeda backing store;
 - contains the added treatment feature and metadata;
+- preserves population, outcomes, study settings, and object metadata;
 - remains open;
-- remains owned by the caller.
+- is owned by the caller.
 
-The function does not create or return an independent copy.
+The caller owns both the input and returned stores and must close them
+independently.
 
 ## Dependencies
 
@@ -118,7 +119,7 @@ The function does not create or return an independent copy.
 
 ### Validation
 
-Before mutation, the function:
+Before copying and mutation, the function:
 
 1. Confirms that `data` is an open `CateData` object.
 2. Validates the applicable `CateData` contract.
@@ -179,23 +180,24 @@ The following row is added to `analysisRef`:
 
 The update is atomic across `covariates`, `covariateRef`, and `analysisRef`.
 
-- All three updates succeed together.
-- If validation or writing fails, all three tables retain their original
-  contents.
+- All three updates succeed together on the returned copy.
+- If validation or writing fails, the original input remains unchanged.
 - Existing rows and metadata are not overwritten.
-- `population`, `outcomes`, `studySettings`, and object-level metadata are not
-  modified.
-- The function does not close the Andromeda store.
+- The input `population`, `outcomes`, `studySettings`, and object-level metadata
+  are not modified.
+- A failed operation closes its temporary copied store and leaves the input
+  store open.
 
 Physical table row order is not part of the contract.
 
 ## Tests
 
-### Successful mutation
+### Successful preparation
 
 - Accept a valid `CateData` object containing both treatment arms.
-- Return a `CateData` object backed by the same store.
-- Make mutations observable through the original input object.
+- Return a new `CateData` object backed by an independent store.
+- Leave the original input tables unchanged.
+- Preserve population, outcomes, study settings, and object-level metadata.
 - Add one value row for every population row where treatment is `1L`.
 - Give every added value row `covariateId = 999` and `covariateValue = 1`.
 - Add the exact `covariateRef` row specified above.
@@ -234,14 +236,14 @@ Physical table row order is not part of the contract.
 
 ### Atomicity
 
-- Confirm that every validation failure leaves all three tables unchanged.
+- Confirm that every validation failure leaves the original input unchanged.
 - Simulate failure during each table update and confirm rollback of all
   treatment-related changes.
-- Confirm that a failed invocation does not close the store.
+- Confirm that a failed invocation closes the temporary copy.
+- Confirm that a failed invocation does not close the input store.
 
 ## Out of scope
 
-- Copying `CateData` before mutation.
 - Changing `population$treatment`.
 - Choosing observed or counterfactual treatment assignments.
 - Creating treatment-covariate interaction features.
@@ -256,8 +258,9 @@ Physical table row order is not part of the contract.
 ## Confirmed decisions
 
 - The function is internal.
-- It mutates the supplied `CateData` in place.
-- It visibly returns the same open object.
+- It leaves the supplied `CateData` unchanged.
+- It visibly returns a new open object.
+- The returned object has an independent Andromeda backing store.
 - Mutation is atomic.
 - Treatment uses sparse binary representation.
 - The feature mirrors the current population treatment values.
@@ -272,9 +275,9 @@ Physical table row order is not part of the contract.
 
 No material contract decisions remain unresolved.
 
-Because the function mutates its argument, the enclosing learner remains
-responsible for copying caller-owned data before invoking it. Inputs already
-using covariate or analysis ID `999` cannot be prepared by this helper.
+The function copies the Andromeda-backed tables before adding the treatment
+feature. Inputs already using covariate or analysis ID `999` cannot be prepared
+by this helper.
 
 ---
 
@@ -286,7 +289,7 @@ using covariate or analysis ID `999` cannot be prepared by this helper.
 
 Implement the internal `addTreatmentAsCovariate()` helper with sparse treatment
 encoding, canonical FeatureExtraction metadata, strict collision checks, and
-atomic in-place mutation.
+atomic mutation of an independent copy.
 
 ### Referenced specification
 
@@ -312,7 +315,7 @@ No export or `NAMESPACE` change should be required.
 - Internal function only.
 - Fixed covariate and analysis ID `999`.
 - Sparse values derived from current population treatment.
-- No copying or closing of the supplied store.
+- Copy the supplied store without modifying or closing it.
 - No mutation outside the three covariate tables.
 - All collision checks occur before writing.
 - Atomic update or complete rollback on failure.
@@ -321,7 +324,8 @@ No export or `NAMESPACE` change should be required.
 
 - Treatment values and metadata match the specification exactly.
 - One-arm and two-arm populations behave correctly.
-- Existing contents remain unchanged except for the three additions.
+- Existing contents remain unchanged in the caller-owned input; only the
+  returned copy receives the three additions.
 - Collision and repeated-call checks are enforced.
 - Failed operations leave the store unchanged and open.
 - Existing package tests continue to pass.

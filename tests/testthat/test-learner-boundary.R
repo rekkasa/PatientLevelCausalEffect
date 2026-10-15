@@ -38,8 +38,9 @@ testthat::test_that(
 		testthat::expect_false(
 			object = identical(x = learner, y = secondLearner)
 		)
-		testthat::expect_false(object = "fit" %in% names(learner))
-		testthat::expect_false(object = "predict" %in% names(learner))
+		testthat::expect_true(object = "fit" %in% names(learner))
+		testthat::expect_true(object = "predict" %in% names(learner))
+		testthat::expect_true(object = "getModel" %in% names(learner))
 	}
 )
 

@@ -30,6 +30,22 @@ collectTable <- function(table) {
 	dplyr::collect(table)
 }
 
+copyCateDataTable <- function(sourceTable, tableName, copiedStore) {
+	if (inherits(x = sourceTable, what = "data.frame")) {
+		return(sourceTable)
+	}
+	if (!tableName %in% names(copiedStore)) {
+		rlang::abort(
+			stringr::str_c(
+				"Copied CateData is missing the ",
+				tableName,
+				" table."
+			)
+		)
+	}
+	copiedStore[[tableName]]
+}
+
 validateRequiredColumns <- function(table, required, tableName) {
 	actual <- names(table)
 	if (!identical(x = actual, y = required)) {
@@ -41,6 +57,38 @@ validateRequiredColumns <- function(table, required, tableName) {
 			)
 		)
 	}
+}
+
+copyCateData <- function(data) {
+	copiedStore <- Andromeda::copyAndromeda(andromeda = data)
+	ownershipTransferred <- FALSE
+	on.exit(
+		if (!ownershipTransferred) {
+			closeLocalStore(covariateData = copiedStore)
+		},
+		add = TRUE
+	)
+	class(copiedStore) <- "CovariateData"
+	attr(class(copiedStore), "package") <- "FeatureExtraction"
+	copiedPopulation <- copyCateDataTable(
+		sourceTable = data@population,
+		tableName = "population",
+		copiedStore = copiedStore
+	)
+	copiedOutcomes <- copyCateDataTable(
+		sourceTable = data@outcomes,
+		tableName = "outcomes",
+		copiedStore = copiedStore
+	)
+	copiedData <- newCateData(
+		covariateData = copiedStore,
+		population = copiedPopulation,
+		outcomes = copiedOutcomes,
+		studySettings = data@studySettings
+	)
+	attr(copiedData, "metaData") <- attr(data, "metaData")
+	ownershipTransferred <- TRUE
+	copiedData
 }
 
 checkIdColumn <- function(values, columnName, tableName) {

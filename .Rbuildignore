@@ -10,3 +10,4 @@
 ^README\.md$
 ^_quarto\.yml$
 ^index\.qmd$
+^database-1M_filtered\.duckdb$
