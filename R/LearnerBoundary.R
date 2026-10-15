@@ -125,6 +125,7 @@ SLearner <- R6::R6Class(
 			tryCatch(
 				expr = {
 					validateFittedState(isFitted = self$isFitted())
+					settings <- self$getSettings()
 					validateCateData(data = data, purpose = "prediction")
 					validatePlpPredictionPopulation(
 						data = data,
@@ -147,6 +148,17 @@ SLearner <- R6::R6Class(
 						data = targetData,
 						population = population
 					)
+					isLogistic <- identical(
+						x = settings$modelSettings$settings$modelType,
+						y = "binary"
+					) && identical(
+						x = settings$modelSettings$settings$cyclopsModelType,
+						y = "logistic"
+					)
+					if (isLogistic) {
+						mu0 <- stats::plogis(q = mu0)
+						mu1 <- stats::plogis(q = mu1)
+					}
 					validateProbabilities(
 						rowIds = population$rowId,
 						mu0 = mu0,
@@ -263,8 +275,10 @@ newConfiguredLearner <- function(learnerClass, cateSettings) {
 #'
 #' @param cateSettings An `SLearnerSettings` or `TLearnerSettings` object.
 #' @returns A configured, unfitted `SLearner` or `TLearner` R6 object.
-#' @details S-learners support fitting and counterfactual prediction. T-learner
-#'   fitting and prediction remain unavailable.
+#' @details S-learners support fitting and counterfactual prediction. For binary
+#'   Cyclops logistic models, counterfactual logits are converted to
+#'   probabilities before calculating CATE. T-learner fitting and prediction
+#'   remain unavailable.
 #' @examples
 #' model <- structure(
 #'   .Data = list(fitFunction = "fit", param = list(),

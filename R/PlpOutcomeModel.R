@@ -103,26 +103,25 @@ closePlpCovariateData <- function(plpData) {
 }
 
 validatePlpPredictions <- function(predictions, requestedRowIds) {
-  if (!is.data.frame(predictions) ||
-    !all(c("rowId", "value") %in% names(predictions))) {
-    rlang::abort("PLP predictions must contain rowId and value columns.")
-  }
-  validateRowIds(
-    rowIds = predictions$rowId,
-    argumentName = "PLP predictions$rowId"
-  )
-  if (length(predictions$value) != length(predictions$rowId) ||
-    !is.numeric(predictions$value) || !is.null(dim(predictions$value)) ||
-    anyNA(predictions$value) || !all(is.finite(predictions$value)) ||
-    any(predictions$value < 0 | predictions$value > 1)) {
-    rlang::abort("PLP predictions must contain finite probabilities in [0, 1].")
-  }
-  positions <- match(x = requestedRowIds, table = predictions$rowId)
-  if (anyNA(positions) || length(predictions$rowId) != length(requestedRowIds) ||
-    any(!predictions$rowId %in% requestedRowIds)) {
-    rlang::abort("PLP predictions must contain one result for every requested row.")
-  }
-  predictions$value[positions]
+	if (!is.data.frame(predictions) ||
+		!all(c("rowId", "value") %in% names(predictions))) {
+		rlang::abort("PLP predictions must contain rowId and value columns.")
+	}
+	validateRowIds(
+		rowIds = predictions$rowId,
+		argumentName = "PLP predictions$rowId"
+	)
+	if (length(predictions$value) != length(predictions$rowId) ||
+		!is.numeric(predictions$value) || !is.null(dim(predictions$value)) ||
+		anyNA(predictions$value) || !all(is.finite(predictions$value))) {
+		rlang::abort("PLP predictions must contain finite numeric values.")
+	}
+	positions <- match(x = requestedRowIds, table = predictions$rowId)
+	if (anyNA(positions) || length(predictions$rowId) != length(requestedRowIds) ||
+		any(!predictions$rowId %in% requestedRowIds)) {
+		rlang::abort("PLP predictions must contain one result for every requested row.")
+	}
+	predictions$value[positions]
 }
 
 logPlpOutcomeModelEvent <- function(level, event, fields) {

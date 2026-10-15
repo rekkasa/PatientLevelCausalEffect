@@ -1,9 +1,16 @@
-makeSLearnerModelSettings <- function(modelType = "binary") {
+makeSLearnerModelSettings <- function(
+	modelType = "binary",
+	cyclopsModelType = NULL
+) {
+	settings <- list(modelType = modelType)
+	if (!is.null(cyclopsModelType)) {
+		settings$cyclopsModelType <- cyclopsModelType
+	}
 	structure(
 		.Data = list(
 			fitFunction = "fit",
 			param = list(),
-			settings = list(modelType = modelType)
+			settings = settings
 		),
 		class = "modelSettings"
 	)
@@ -208,6 +215,84 @@ testthat::test_that(
 			"s_learner.predict.started",
 			"s_learner.predict.completed"
 		) %in% events))
+	}
+)
+
+testthat::test_that(
+	desc = "SLearner converts binary logistic logits before calculating CATE",
+	code = {
+		cateData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(cateData))
+		fittedModel <- structure(list(id = 1L), class = "plpModel")
+		testthat::local_mocked_bindings(
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeSLearnerMockTrainData(
+					plpData = plpData,
+					population = population
+				))
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				fittedModel
+			},
+			savePlpModel = function(plpModel, dirPath) {
+				dir.create(path = dirPath, recursive = TRUE)
+				dirPath
+			},
+			predictPlp = function(plpModel, plpData, population, timepoint) {
+				covariates <- dplyr::collect(plpData$covariateData$covariates)
+				treatmentRows <- covariates$rowId[
+					covariates$covariateId == 999
+				]
+				allTreated <- all(population$rowId %in% treatmentRows)
+				logitByRowId <- if (allTreated) {
+					c(
+						"1" = stats::qlogis(p = 0.2),
+						"4" = stats::qlogis(p = 0.1)
+					)
+				} else {
+					c(
+						"1" = stats::qlogis(p = 0.9),
+						"4" = stats::qlogis(p = 0.8)
+					)
+				}
+				returnedRowIds <- rev(population$rowId)
+				data.frame(
+					rowId = returnedRowIds,
+					value = unname(logitByRowId[as.character(returnedRowIds)])
+				)
+			},
+			.package = "PatientLevelPrediction"
+		)
+		settings <- createSLearnerSettings(
+			outcomeId = 30L,
+			modelSettings = makeSLearnerModelSettings(
+				cyclopsModelType = "logistic"
+			)
+		)
+		learner <- createCateLearner(cateSettings = settings)
+		outputDirectory <- tempfile(pattern = "s-learner-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		learner$fit(data = cateData, outputDirectory = outputDirectory)
+
+		result <- learner$predict(
+			data = cateData,
+			population = data.frame(rowId = c(4, 1))
+		)
+		testthat::expect_equal(
+			object = result,
+			expected = data.frame(
+				rowId = c(4, 1),
+				mu0 = c(0.8, 0.9),
+				mu1 = c(0.1, 0.2),
+				cate = c(0.7, 0.7)
+			)
+		)
 	}
 )
 

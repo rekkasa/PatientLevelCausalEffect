@@ -5,6 +5,8 @@
 #' @param hyperParameterSettings Optional hyperparameterSettings object.
 #' @param interactionCovariateIds Optional explicit covariate identifiers.
 #' @returns A classed `SLearnerSettings` list.
+#' @details For binary Cyclops logistic models, `SLearner$predict()` converts
+#'   counterfactual logits to probabilities before calculating CATE.
 #' @examples
 #' model <- structure(
 #'   .Data = list(fitFunction = "fit", param = list(),

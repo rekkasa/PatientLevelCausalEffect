@@ -381,7 +381,7 @@ testthat::test_that(
 					population = population,
 					timepoint = timepoint
 				)
-				data.frame(rowId = c(3, 1), value = c(0.8, 0.2))
+				data.frame(rowId = c(3, 1), value = c(1.2, -0.2))
 			},
 			.package = "PatientLevelPrediction"
 		)
@@ -401,7 +401,7 @@ testthat::test_that(
 				data = cateData,
 				population = predictionPopulation
 			),
-			expected = c(0.2, 0.8)
+			expected = c(-0.2, 1.2)
 		)
 		testthat::expect_identical(
 			object = predictArguments$timepoint,
@@ -466,13 +466,13 @@ testthat::test_that(
 			),
 			regexp = "Feature schema mismatch"
 		)
-		predictions <- data.frame(rowId = c(1, 3), value = c(0.2, 1.2))
+		predictions <- data.frame(rowId = c(1, 3), value = c(0.2, Inf))
 		testthat::expect_error(
 			object = model$predictRisk(
 				data = cateData,
 				population = data.frame(rowId = c(1, 3))
 			),
-			regexp = "probabilities"
+			regexp = "finite numeric"
 		)
 		predictions <- data.frame(rowId = c(1, 1), value = c(0.2, 0.8))
 		testthat::expect_error(

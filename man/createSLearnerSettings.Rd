@@ -26,6 +26,10 @@ A classed \code{SLearnerSettings} list.
 \description{
 Create binary S-learner settings
 }
+\details{
+For binary Cyclops logistic models, \code{SLearner$predict()} converts
+counterfactual logits to probabilities before calculating CATE.
+}
 \examples{
 model <- structure(
   .Data = list(fitFunction = "fit", param = list(),

@@ -16,8 +16,10 @@ A configured, unfitted \code{SLearner} or \code{TLearner} R6 object.
 Create an unfitted configured CATE learner
 }
 \details{
-Fitting and prediction methods are intentionally deferred to the
-subsequent learner implementation.
+S-learners support fitting and counterfactual prediction. For binary
+Cyclops logistic models, counterfactual logits are converted to
+probabilities before calculating CATE. T-learner fitting and prediction
+remain unavailable.
 }
 \examples{
 model <- structure(
