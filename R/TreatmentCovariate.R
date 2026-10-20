@@ -12,40 +12,13 @@ validateTreatmentColumns <- function(table, required, tableName) {
 	invisible(table)
 }
 
-createTreatmentRows <- function(table, rowCount) {
-	table[rep.int(NA_integer_, rowCount), , drop = FALSE]
-}
-
-#' Add treatment as an S-learner covariate
-#'
-#' @param data An open, valid `CateData` object.
-#' @returns A new open `CateData` object with the treatment covariate added.
-#' @details This internal helper leaves `data` unchanged and returns an
-#'   independent copy backed by a separate Andromeda store.
-addTreatmentAsCovariate <- function(data) {
+validateNoTreatmentCovariate <- function(data) {
 	treatmentCovariateId <- 999
 	treatmentAnalysisId <- 999
 	treatmentName <- "Treatment"
-
-	validateCateData(data = data, purpose = "prediction")
-	if (
-		FeatureExtraction::isTemporalCovariateData(data) ||
-			FeatureExtraction::isAggregatedCovariateData(data)
-	) {
-		rlang::abort("data must contain non-temporal, non-aggregated covariates.")
-	}
-	workingData <- copyCateData(data = data)
-	ownershipTransferred <- FALSE
-	on.exit(
-		if (!ownershipTransferred) {
-			closeLocalStore(covariateData = workingData)
-		},
-		add = TRUE
-	)
-	population <- collectTable(workingData@population)
-	covariates <- collectTable(workingData$covariates)
-	covariateRef <- collectTable(workingData$covariateRef)
-	analysisRef <- collectTable(workingData$analysisRef)
+	covariates <- collectTable(data$covariates)
+	covariateRef <- collectTable(data$covariateRef)
+	analysisRef <- collectTable(data$analysisRef)
 	validateTreatmentColumns(
 		table = covariates,
 		required = c("rowId", "covariateId", "covariateValue"),
@@ -74,6 +47,44 @@ addTreatmentAsCovariate <- function(data) {
 	) {
 		rlang::abort("Treatment covariate metadata or identifiers already exist.")
 	}
+	invisible(NULL)
+}
+
+createTreatmentRows <- function(table, rowCount) {
+	table[rep.int(NA_integer_, rowCount), , drop = FALSE]
+}
+
+#' Add treatment as an S-learner covariate
+#'
+#' @param data An open, valid `CateData` object.
+#' @returns A new open `CateData` object with the treatment covariate added.
+#' @details This internal helper leaves `data` unchanged and returns an
+#'   independent copy backed by a separate Andromeda store.
+addTreatmentAsCovariate <- function(data) {
+	treatmentCovariateId <- 999
+	treatmentAnalysisId <- 999
+	treatmentName <- "Treatment"
+
+	validateCateData(data = data, purpose = "prediction")
+	if (
+		FeatureExtraction::isTemporalCovariateData(data) ||
+			FeatureExtraction::isAggregatedCovariateData(data)
+	) {
+		rlang::abort("data must contain non-temporal, non-aggregated covariates.")
+	}
+	validateNoTreatmentCovariate(data = data)
+	workingData <- copyCateData(data = data)
+	ownershipTransferred <- FALSE
+	on.exit(
+		if (!ownershipTransferred) {
+			closeLocalStore(covariateData = workingData)
+		},
+		add = TRUE
+	)
+	population <- collectTable(workingData@population)
+	covariates <- collectTable(workingData$covariates)
+	covariateRef <- collectTable(workingData$covariateRef)
+	analysisRef <- collectTable(workingData$analysisRef)
 
 	treatedRows <- population$treatment == 1L
 	treatedRowCount <- sum(treatedRows)
