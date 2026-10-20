@@ -1,9 +1,8 @@
-makeOutcomeModelSettings <- function(modelType = "binary") {
+makeOutcomeModelSettings <- function() {
 	structure(
 		.Data = list(
-			fitFunction = "fit",
 			param = list(),
-			settings = list(modelType = modelType)
+			settings = list(modelType = "binary")
 		),
 		class = "modelSettings"
 	)
@@ -97,17 +96,18 @@ testthat::test_that(
 				hyperParameterSettings = hyperParameterSettings
 			)
 		)
-		testthat::expect_error(
+		opaqueSettings <- structure(list(), class = "modelSettings")
+		testthat::expect_identical(
 			object = OmopCate:::PlpOutcomeModel$new(
-				modelSettings = structure(list(), class = "modelSettings")
-			),
-			regexp = "incomplete"
+				modelSettings = opaqueSettings
+			)$getSettings()$modelSettings,
+			expected = opaqueSettings
 		)
 		testthat::expect_error(
 			object = OmopCate:::PlpOutcomeModel$new(
-				modelSettings = makeOutcomeModelSettings(modelType = "survival")
+				modelSettings = list()
 			),
-			regexp = "binary"
+			regexp = "must inherit from modelSettings"
 		)
 		testthat::expect_error(
 			object = OmopCate:::PlpOutcomeModel$new(

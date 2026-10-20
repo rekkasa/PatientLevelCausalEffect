@@ -8,7 +8,6 @@ makeSLearnerModelSettings <- function(
 	}
 	structure(
 		.Data = list(
-			fitFunction = "fit",
 			param = list(),
 			settings = settings
 		),
@@ -89,7 +88,7 @@ makeSLearnerMockTrainData <- function(plpData, population) {
 }
 
 testthat::test_that(
-	desc = "SLearner fits, saves its model, and predicts counterfactual risks",
+	desc = "SLearner uses direct non-Cyclops probability predictions",
 	code = {
 		cateData <- makeSLearnerData()
 		withr::defer(expr = Andromeda::close(cateData))

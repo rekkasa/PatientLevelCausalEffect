@@ -1,7 +1,7 @@
 #' Create binary S-learner settings
 #'
 #' @param outcomeId Positive outcome cohort identifier.
-#' @param modelSettings A binary PatientLevelPrediction modelSettings object.
+#' @param modelSettings A PatientLevelPrediction modelSettings object.
 #' @param hyperParameterSettings Optional hyperparameterSettings object.
 #' @param interactionCovariateIds Optional explicit covariate identifiers.
 #' @returns A classed `SLearnerSettings` list.
@@ -9,8 +9,7 @@
 #'   counterfactual logits to probabilities before calculating CATE.
 #' @examples
 #' model <- structure(
-#'   .Data = list(fitFunction = "fit", param = list(),
-#'        settings = list(modelType = "binary")),
+#'   .Data = list(param = list(), settings = list(modelType = "binary")),
 #'   class = "modelSettings"
 #' )
 #' settings <- createSLearnerSettings(
@@ -77,15 +76,14 @@ createSLearnerSettings <- function(
 #' Create binary T-learner settings
 #'
 #' @param outcomeId Positive outcome cohort identifier.
-#' @param targetModelSettings Binary target-arm modelSettings object.
-#' @param comparatorModelSettings Binary comparator-arm modelSettings object.
+#' @param targetModelSettings Target-arm PatientLevelPrediction modelSettings object.
+#' @param comparatorModelSettings Comparator-arm PatientLevelPrediction modelSettings object.
 #' @param targetHyperParameterSettings Optional target tuning settings.
 #' @param comparatorHyperParameterSettings Optional comparator tuning settings.
 #' @returns A classed `TLearnerSettings` list.
 #' @examples
 #' model <- structure(
-#'   .Data = list(fitFunction = "fit", param = list(),
-#'        settings = list(modelType = "binary")),
+#'   .Data = list(param = list(), settings = list(modelType = "binary")),
 #'   class = "modelSettings"
 #' )
 #' settings <- createTLearnerSettings(
@@ -165,18 +163,6 @@ validateModelSettings <- function(modelSettings, argumentName) {
 	if (!inherits(x = modelSettings, what = "modelSettings")) {
 		rlang::abort(
 			stringr::str_c(argumentName, " must inherit from modelSettings.")
-		)
-	}
-	isComplete <- is.list(modelSettings) &&
-		all(c("fitFunction", "param", "settings") %in% names(modelSettings)) &&
-		length(modelSettings$fitFunction) > 0L &&
-		!is.null(modelSettings$param) && !is.null(modelSettings$settings)
-	if (!isComplete) {
-		rlang::abort(stringr::str_c(argumentName, " is incomplete."))
-	}
-	if (!identical(x = modelSettings$settings$modelType, y = "binary")) {
-		rlang::abort(
-			stringr::str_c(argumentName, " must configure a binary outcome model.")
 		)
 	}
 	invisible(modelSettings)

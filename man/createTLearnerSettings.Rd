@@ -15,9 +15,9 @@ createTLearnerSettings(
 \arguments{
 \item{outcomeId}{Positive outcome cohort identifier.}
 
-\item{targetModelSettings}{Binary target-arm modelSettings object.}
+\item{targetModelSettings}{Target-arm PatientLevelPrediction modelSettings object.}
 
-\item{comparatorModelSettings}{Binary comparator-arm modelSettings object.}
+\item{comparatorModelSettings}{Comparator-arm PatientLevelPrediction modelSettings object.}
 
 \item{targetHyperParameterSettings}{Optional target tuning settings.}
 
@@ -31,8 +31,7 @@ Create binary T-learner settings
 }
 \examples{
 model <- structure(
-  .Data = list(fitFunction = "fit", param = list(),
-       settings = list(modelType = "binary")),
+  .Data = list(param = list(), settings = list(modelType = "binary")),
   class = "modelSettings"
 )
 settings <- createTLearnerSettings(

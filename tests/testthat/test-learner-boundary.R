@@ -1,9 +1,8 @@
-makeBoundaryModelSettings <- function(modelType = "binary") {
+makeBoundaryModelSettings <- function() {
 	structure(
 		.Data = list(
-			fitFunction = "fit",
 			param = list(),
-			settings = list(modelType = modelType)
+			settings = list(modelType = "binary")
 		),
 		class = "modelSettings"
 	)
@@ -69,6 +68,15 @@ testthat::test_that(
 		testthat::expect_error(
 			object = createCateLearner(cateSettings = settings),
 			regexp = "outcomeId"
+		)
+		settings <- createSLearnerSettings(
+			outcomeId = 30L,
+			modelSettings = makeBoundaryModelSettings()
+		)
+		settings$modelSettings <- list()
+		testthat::expect_error(
+			object = createCateLearner(cateSettings = settings),
+			regexp = "modelSettings must inherit from modelSettings"
 		)
 	}
 )

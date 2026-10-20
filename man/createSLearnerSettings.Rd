@@ -14,7 +14,7 @@ createSLearnerSettings(
 \arguments{
 \item{outcomeId}{Positive outcome cohort identifier.}
 
-\item{modelSettings}{A binary PatientLevelPrediction modelSettings object.}
+\item{modelSettings}{A PatientLevelPrediction modelSettings object.}
 
 \item{hyperParameterSettings}{Optional hyperparameterSettings object.}
 
@@ -32,8 +32,7 @@ counterfactual logits to probabilities before calculating CATE.
 }
 \examples{
 model <- structure(
-  .Data = list(fitFunction = "fit", param = list(),
-       settings = list(modelType = "binary")),
+  .Data = list(param = list(), settings = list(modelType = "binary")),
   class = "modelSettings"
 )
 settings <- createSLearnerSettings(

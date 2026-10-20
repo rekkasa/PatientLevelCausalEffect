@@ -1,9 +1,8 @@
-makeModelSettings <- function(modelType = "binary") {
+makeModelSettings <- function() {
 	structure(
 		.Data = list(
-			fitFunction = "fit",
 			param = list(),
-			settings = list(modelType = modelType)
+			settings = list(modelType = "binary")
 		),
 		class = "modelSettings"
 	)
@@ -57,7 +56,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "S learner settings reject invalid outcome models and interactions",
+	desc = "S learner settings validate invalid inputs and interactions",
 	code = {
 		invalidOutcomes <- list(NULL, 0, -1, 1.5, Inf, c(1, 2))
 		purrr::walk(
@@ -72,19 +71,20 @@ testthat::test_that(
 				)
 			}
 		)
-		testthat::expect_error(
+		opaqueSettings <- structure(.Data = list(), class = "modelSettings")
+		testthat::expect_identical(
 			object = createSLearnerSettings(
 				outcomeId = 30L,
-				modelSettings = structure(.Data = list(), class = "modelSettings")
-			),
-			regexp = "modelSettings"
+				modelSettings = opaqueSettings
+			)$modelSettings,
+			expected = opaqueSettings
 		)
 		testthat::expect_error(
 			object = createSLearnerSettings(
 				outcomeId = 30L,
-				modelSettings = makeModelSettings(modelType = "survival")
+				modelSettings = list()
 			),
-			regexp = "binary outcome"
+			regexp = "must inherit from modelSettings"
 		)
 		testthat::expect_error(
 			object = createSLearnerSettings(
@@ -173,21 +173,10 @@ testthat::test_that(
 		testthat::expect_error(
 			object = createTLearnerSettings(
 				outcomeId = 30L,
-				targetModelSettings = makeModelSettings(modelType = "survival"),
-				comparatorModelSettings = makeModelSettings()
-			),
-			regexp = "targetModelSettings"
-		)
-		testthat::expect_error(
-			object = createTLearnerSettings(
-				outcomeId = 30L,
 				targetModelSettings = makeModelSettings(),
-				comparatorModelSettings = structure(
-					.Data = list(),
-					class = "modelSettings"
-				)
+				comparatorModelSettings = list()
 			),
-			regexp = "comparatorModelSettings"
+			regexp = "comparatorModelSettings must inherit from modelSettings"
 		)
 	}
 )

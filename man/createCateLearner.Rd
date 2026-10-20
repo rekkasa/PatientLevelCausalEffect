@@ -23,8 +23,7 @@ remain unavailable.
 }
 \examples{
 model <- structure(
-  .Data = list(fitFunction = "fit", param = list(),
-       settings = list(modelType = "binary")),
+  .Data = list(param = list(), settings = list(modelType = "binary")),
   class = "modelSettings"
 )
 settings <- createSLearnerSettings(
