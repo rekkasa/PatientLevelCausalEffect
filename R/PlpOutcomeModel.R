@@ -196,6 +196,7 @@ PlpOutcomeModel <- R6::R6Class(
             riskWindowStart = riskWindowStart,
             riskWindowEnd = riskWindowEnd
           )
+          plpPopulation$outcomeCount <- as.numeric(plpPopulation$outcomeCount)
           splitSettings <- PatientLevelPrediction::createDefaultSplitSetting(
             testFraction = 0,
             trainFraction = 1,

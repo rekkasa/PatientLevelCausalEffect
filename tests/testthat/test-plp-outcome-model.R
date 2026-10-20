@@ -196,6 +196,14 @@ testthat::test_that(
 			object = splitPopulation$cohortStartDate,
 			expected = as.Date(rep("2020-01-01", 4))
 		)
+		testthat::expect_type(
+			object = splitPopulation$outcomeCount,
+			type = "double"
+		)
+		testthat::expect_identical(
+			object = splitPopulation$outcomeCount,
+			expected = c(1, 0, 1, 0)
+		)
 		testthat::expect_s3_class(
 			object = attr(splitPopulation, "metaData")$populationSettings,
 			class = "populationSettings"
