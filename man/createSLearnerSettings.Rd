@@ -6,17 +6,14 @@
 \usage{
 createSLearnerSettings(
   outcomeId,
-  modelSettings,
-  hyperParameterSettings = NULL,
+  outcomeModelSettings,
   interactionCovariateIds = NULL
 )
 }
 \arguments{
 \item{outcomeId}{Positive outcome cohort identifier.}
 
-\item{modelSettings}{A PatientLevelPrediction modelSettings object.}
-
-\item{hyperParameterSettings}{Optional hyperparameterSettings object.}
+\item{outcomeModelSettings}{A binary outcome model specification.}
 
 \item{interactionCovariateIds}{Optional explicit covariate identifiers.}
 }
@@ -27,17 +24,12 @@ A classed \code{SLearnerSettings} list.
 Create binary S-learner settings
 }
 \details{
-For binary Cyclops logistic models, \code{SLearner$predict()} converts
-counterfactual logits to probabilities before calculating CATE.
+Outcome model adapters return probabilities before CATE is calculated.
 }
 \examples{
-model <- structure(
-  .Data = list(param = list(), settings = list(modelType = "binary")),
-  class = "modelSettings"
-)
 settings <- createSLearnerSettings(
-  outcomeId = 30L,
-  modelSettings = model
+	outcomeId = 30L,
+	outcomeModelSettings = createGlmnetOutcomeModelSettings()
 )
 stopifnot(inherits(x = settings, what = "SLearnerSettings"))
 }

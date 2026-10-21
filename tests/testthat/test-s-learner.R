@@ -6,13 +6,13 @@ makeSLearnerModelSettings <- function(
 	if (!is.null(cyclopsModelType)) {
 		settings$cyclopsModelType <- cyclopsModelType
 	}
-	structure(
+	createPlpOutcomeModelSettings(modelSettings = structure(
 		.Data = list(
 			param = list(),
 			settings = settings
 		),
 		class = "modelSettings"
-	)
+	))
 }
 
 makeSLearnerData <- function(covariateIds = c(101, 102)) {
@@ -149,7 +149,7 @@ testthat::test_that(
 		)
 		settings <- createSLearnerSettings(
 			outcomeId = 30L,
-			modelSettings = makeSLearnerModelSettings()
+			outcomeModelSettings = makeSLearnerModelSettings()
 		)
 		learner <- createCateLearner(cateSettings = settings)
 		outputDirectory <- tempfile(pattern = "s-learner-")
@@ -218,7 +218,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "SLearner converts binary logistic logits before calculating CATE",
+	desc = "SLearner preserves Cyclops logistic probabilities when calculating CATE",
 	code = {
 		cateData <- makeSLearnerData()
 		withr::defer(expr = Andromeda::close(cateData))
@@ -249,28 +249,22 @@ testthat::test_that(
 					covariates$covariateId == 999
 				]
 				allTreated <- all(population$rowId %in% treatmentRows)
-				logitByRowId <- if (allTreated) {
-					c(
-						"1" = stats::qlogis(p = 0.2),
-						"4" = stats::qlogis(p = 0.1)
-					)
+				riskByRowId <- if (allTreated) {
+					c("1" = 0.2, "4" = 0.1)
 				} else {
-					c(
-						"1" = stats::qlogis(p = 0.9),
-						"4" = stats::qlogis(p = 0.8)
-					)
+					c("1" = 0.9, "4" = 0.8)
 				}
 				returnedRowIds <- rev(population$rowId)
 				data.frame(
 					rowId = returnedRowIds,
-					value = unname(logitByRowId[as.character(returnedRowIds)])
+					value = unname(riskByRowId[as.character(returnedRowIds)])
 				)
 			},
 			.package = "PatientLevelPrediction"
 		)
 		settings <- createSLearnerSettings(
 			outcomeId = 30L,
-			modelSettings = makeSLearnerModelSettings(
+			outcomeModelSettings = makeSLearnerModelSettings(
 				cyclopsModelType = "logistic"
 			)
 		)
@@ -331,7 +325,7 @@ testthat::test_that(
 		)
 		settings <- createSLearnerSettings(
 			outcomeId = 30L,
-			modelSettings = makeSLearnerModelSettings(),
+			outcomeModelSettings = makeSLearnerModelSettings(),
 			interactionCovariateIds = 9999L
 		)
 		learner <- createCateLearner(cateSettings = settings)
@@ -370,7 +364,7 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createSLearnerSettings(
 			outcomeId = 30L,
-			modelSettings = makeSLearnerModelSettings()
+			outcomeModelSettings = makeSLearnerModelSettings()
 		)
 		unfittedLearner <- createCateLearner(cateSettings = settings)
 		testthat::expect_error(

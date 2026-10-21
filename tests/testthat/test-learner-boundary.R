@@ -1,11 +1,11 @@
 makeBoundaryModelSettings <- function() {
-	structure(
+	createPlpOutcomeModelSettings(modelSettings = structure(
 		.Data = list(
 			param = list(),
 			settings = list(modelType = "binary")
 		),
 		class = "modelSettings"
-	)
+	))
 }
 
 testthat::test_that(
@@ -13,7 +13,7 @@ testthat::test_that(
 	code = {
 		settings <- createSLearnerSettings(
 			outcomeId = 30L,
-			modelSettings = makeBoundaryModelSettings()
+			outcomeModelSettings = makeBoundaryModelSettings()
 		)
 		learner <- createCateLearner(cateSettings = settings)
 		secondLearner <- createCateLearner(cateSettings = settings)
@@ -44,12 +44,40 @@ testthat::test_that(
 )
 
 testthat::test_that(
+	desc = "learner factory rejects corrupted and incomplete backend-neutral records",
+	code = {
+		model <- createGlmnetOutcomeModelSettings()
+		settings <- createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = model)
+		settings$outcomeModelSettings$lambda <- NULL
+		testthat::expect_error(
+			object = createCateLearner(cateSettings = settings),
+			regexp = "outcomeModelSettings is missing required fields"
+		)
+		settings <- createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = model)
+		settings$interactionCovariateIds <- NULL
+		testthat::expect_error(
+			object = createCateLearner(cateSettings = settings),
+			regexp = "cateSettings must contain all required fields"
+		)
+		settings <- createTLearnerSettings(
+			outcomeId = 30L, targetOutcomeModelSettings = model,
+			comparatorOutcomeModelSettings = model
+		)
+		settings$comparatorOutcomeModelSettings$outcomeType <- "continuous"
+		testthat::expect_error(
+			object = createCateLearner(cateSettings = settings),
+			regexp = "comparatorOutcomeModelSettings must specify a binary outcome model"
+		)
+	}
+)
+
+testthat::test_that(
 	desc = "learner factory dispatches T learners and revalidates settings",
 	code = {
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeBoundaryModelSettings(),
-			comparatorModelSettings = makeBoundaryModelSettings()
+			targetOutcomeModelSettings = makeBoundaryModelSettings(),
+			comparatorOutcomeModelSettings = makeBoundaryModelSettings()
 		)
 		learner <- createCateLearner(cateSettings = settings)
 		testthat::expect_s3_class(object = learner, class = "TLearner")
@@ -72,12 +100,12 @@ testthat::test_that(
 		)
 		settings <- createSLearnerSettings(
 			outcomeId = 30L,
-			modelSettings = makeBoundaryModelSettings()
+			outcomeModelSettings = makeBoundaryModelSettings()
 		)
-		settings$modelSettings <- list()
+		settings$outcomeModelSettings <- list()
 		testthat::expect_error(
 			object = createCateLearner(cateSettings = settings),
-			regexp = "modelSettings must inherit from modelSettings"
+			regexp = "outcomeModelSettings must be a supported OutcomeModelSettings"
 		)
 	}
 )

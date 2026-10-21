@@ -1,11 +1,11 @@
 makeTLearnerModelSettings <- function(identifier) {
-	structure(
+	createPlpOutcomeModelSettings(modelSettings = structure(
 		.Data = list(
 			param = list(),
 			settings = list(modelType = "binary", identifier = identifier)
 		),
 		class = "modelSettings"
-	)
+	))
 }
 
 makeTLearnerHyperparameterSettings <- function(identifier) {
@@ -83,11 +83,11 @@ configureTLearnerForPrediction <- function(
 ) {
 	privateState <- learner$.__enclos_env__$private
 	privateState$comparatorOutcomeModel <- list(
-		predictRisk = comparatorPredictRisk
+		predict = comparatorPredictRisk
 	)
-	privateState$targetOutcomeModel <- list(predictRisk = targetPredictRisk)
-	privateState$comparatorPlpModel <- structure(list(), class = "plpModel")
-	privateState$targetPlpModel <- structure(list(), class = "plpModel")
+	privateState$targetOutcomeModel <- list(predict = targetPredictRisk)
+	privateState$comparatorFittedModel <- structure(list(), class = "plpModel")
+	privateState$targetFittedModel <- structure(list(), class = "plpModel")
 	invisible(learner)
 }
 
@@ -142,10 +142,14 @@ testthat::test_that(
 		)
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = targetModelSettings,
-			comparatorModelSettings = comparatorModelSettings,
-			targetHyperParameterSettings = targetHyperparameters,
-			comparatorHyperParameterSettings = comparatorHyperparameters
+			targetOutcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = targetModelSettings$modelSettings,
+				hyperParameterSettings = targetHyperparameters
+			),
+			comparatorOutcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = comparatorModelSettings$modelSettings,
+				hyperParameterSettings = comparatorHyperparameters
+			)
 		)
 		learner <- createCateLearner(cateSettings = settings)
 		testthat::expect_false(object = learner$isFitted())
@@ -240,7 +244,7 @@ testthat::test_that(
 		)
 		testthat::expect_identical(
 			object = lapply(fitCalls, `[[`, "modelSettings"),
-			expected = list(targetModelSettings, comparatorModelSettings)
+			expected = list(targetModelSettings$modelSettings, comparatorModelSettings$modelSettings)
 		)
 		testthat::expect_identical(
 			object = lapply(fitCalls, `[[`, "hyperparameterSettings"),
@@ -298,8 +302,8 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 				identifier = "comparator"
 			)
 		)
@@ -364,8 +368,8 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 				identifier = "comparator"
 			)
 		)
@@ -430,8 +434,8 @@ testthat::test_that(
 			withr::defer(expr = Andromeda::close(cateData))
 			settings <- createTLearnerSettings(
 				outcomeId = 30L,
-				targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-				comparatorModelSettings = makeTLearnerModelSettings(
+				targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+				comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 					identifier = "comparator"
 				)
 			)
@@ -485,8 +489,8 @@ testthat::test_that(
 			)
 			settings <- createTLearnerSettings(
 				outcomeId = 30L,
-				targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-				comparatorModelSettings = makeTLearnerModelSettings(
+				targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+				comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 					identifier = "comparator"
 				)
 			)
@@ -534,8 +538,8 @@ testthat::test_that(
 			withr::defer(expr = Andromeda::close(cateData))
 			settings <- createTLearnerSettings(
 				outcomeId = 30L,
-				targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-				comparatorModelSettings = makeTLearnerModelSettings(
+				targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+				comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 					identifier = "comparator"
 				)
 			)
@@ -608,8 +612,8 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(identifier = "comparator")
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(identifier = "comparator")
 		)
 		learner <- createCateLearner(cateSettings = settings)
 		fitCount <- 0L
@@ -650,8 +654,8 @@ testthat::test_that(
 		privateState <- learner$.__enclos_env__$private
 		firstTargetOutcomeModel <- privateState$targetOutcomeModel
 		firstComparatorOutcomeModel <- privateState$comparatorOutcomeModel
-		firstTargetModel <- privateState$targetPlpModel
-		firstComparatorModel <- privateState$comparatorPlpModel
+		firstTargetModel <- privateState$targetFittedModel
+		firstComparatorModel <- privateState$comparatorFittedModel
 		firstModels <- learner$getModel()
 		testthat::expect_error(
 			object = learner$fit(
@@ -670,11 +674,11 @@ testthat::test_that(
 			expected = firstComparatorOutcomeModel
 		)
 		testthat::expect_identical(
-			object = privateState$targetPlpModel,
+			object = privateState$targetFittedModel,
 			expected = firstTargetModel
 		)
 		testthat::expect_identical(
-			object = privateState$comparatorPlpModel,
+			object = privateState$comparatorFittedModel,
 			expected = firstComparatorModel
 		)
 		testthat::expect_identical(
@@ -691,8 +695,8 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 				identifier = "comparator"
 			)
 		)
@@ -742,8 +746,8 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 				identifier = "comparator"
 			)
 		)
@@ -794,8 +798,8 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 				identifier = "comparator"
 			)
 		)
@@ -849,8 +853,8 @@ testthat::test_that(
 		fittedState <- list(
 			targetOutcomeModel = privateState$targetOutcomeModel,
 			comparatorOutcomeModel = privateState$comparatorOutcomeModel,
-			targetPlpModel = privateState$targetPlpModel,
-			comparatorPlpModel = privateState$comparatorPlpModel
+			targetFittedModel = privateState$targetFittedModel,
+			comparatorFittedModel = privateState$comparatorFittedModel
 		)
 
 		result <- learner$predict(
@@ -914,8 +918,8 @@ testthat::test_that(
 			object = list(
 				targetOutcomeModel = privateState$targetOutcomeModel,
 				comparatorOutcomeModel = privateState$comparatorOutcomeModel,
-				targetPlpModel = privateState$targetPlpModel,
-				comparatorPlpModel = privateState$comparatorPlpModel
+				targetFittedModel = privateState$targetFittedModel,
+				comparatorFittedModel = privateState$comparatorFittedModel
 			),
 			expected = fittedState
 		)
@@ -933,8 +937,8 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 				identifier = "comparator"
 			)
 		)
@@ -1004,8 +1008,8 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 				identifier = "comparator"
 			)
 		)
@@ -1101,8 +1105,8 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 				identifier = "comparator"
 			)
 		)
@@ -1162,8 +1166,8 @@ testthat::test_that(
 		fittedState <- list(
 			targetOutcomeModel = privateState$targetOutcomeModel,
 			comparatorOutcomeModel = privateState$comparatorOutcomeModel,
-			targetPlpModel = privateState$targetPlpModel,
-			comparatorPlpModel = privateState$comparatorPlpModel
+			targetFittedModel = privateState$targetFittedModel,
+			comparatorFittedModel = privateState$comparatorFittedModel
 		)
 		workingLearner <- createCateLearner(cateSettings = settings)
 		configureTLearnerForPrediction(
@@ -1188,8 +1192,8 @@ testthat::test_that(
 			object = list(
 				targetOutcomeModel = privateState$targetOutcomeModel,
 				comparatorOutcomeModel = privateState$comparatorOutcomeModel,
-				targetPlpModel = privateState$targetPlpModel,
-				comparatorPlpModel = privateState$comparatorPlpModel
+				targetFittedModel = privateState$targetFittedModel,
+				comparatorFittedModel = privateState$comparatorFittedModel
 			),
 			expected = fittedState
 		)
@@ -1222,8 +1226,8 @@ testthat::test_that(
 		)
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
-			comparatorModelSettings = makeTLearnerModelSettings(
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
 				identifier = "comparator"
 			)
 		)
@@ -1251,8 +1255,8 @@ testthat::test_that(
 		fittedState <- list(
 			targetOutcomeModel = privateState$targetOutcomeModel,
 			comparatorOutcomeModel = privateState$comparatorOutcomeModel,
-			targetPlpModel = privateState$targetPlpModel,
-			comparatorPlpModel = privateState$comparatorPlpModel
+			targetFittedModel = privateState$targetFittedModel,
+			comparatorFittedModel = privateState$comparatorFittedModel
 		)
 
 		testthat::expect_error(
@@ -1291,8 +1295,8 @@ testthat::test_that(
 			object = list(
 				targetOutcomeModel = privateState$targetOutcomeModel,
 				comparatorOutcomeModel = privateState$comparatorOutcomeModel,
-				targetPlpModel = privateState$targetPlpModel,
-				comparatorPlpModel = privateState$comparatorPlpModel
+				targetFittedModel = privateState$targetFittedModel,
+				comparatorFittedModel = privateState$comparatorFittedModel
 			),
 			expected = fittedState
 		)

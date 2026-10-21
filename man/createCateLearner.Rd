@@ -16,22 +16,16 @@ A configured, unfitted \code{SLearner} or \code{TLearner} R6 object.
 Create an unfitted configured CATE learner
 }
 \details{
-S-learners support fitting and counterfactual prediction. For binary
-Cyclops logistic models, counterfactual logits are converted to
-probabilities before calculating CATE. T-learners fit separate target and
-comparator models. After a successful T-learner fit, \code{getModel()} returns a
-named list containing the raw target and comparator PLP models. T-learner
-prediction evaluates every requested row with both models and returns
-comparator risk, target-treatment risk, and CATE.
+S-learners fit one model with a treatment covariate; T-learners fit
+separate target and comparator models. Adapters save fitted models and
+normalize predictions to probabilities. \code{getModel()} returns the raw fitted
+backend model for S-learners, or a named target/comparator list for T-learners.
+Prediction returns comparator risk, target-treatment risk, and CATE.
 }
 \examples{
-model <- structure(
-  .Data = list(param = list(), settings = list(modelType = "binary")),
-  class = "modelSettings"
-)
 settings <- createSLearnerSettings(
-  outcomeId = 30L,
-  modelSettings = model
+	outcomeId = 30L,
+	outcomeModelSettings = createGlmnetOutcomeModelSettings()
 )
 learner <- createCateLearner(cateSettings = settings)
 stopifnot(!learner$isFitted())

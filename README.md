@@ -26,13 +26,13 @@ state on the caller's behalf.
 source connection:
 
 ```r
-cate_data <- OmopCate::getDbCateData(
-  connectionDetails = connection_details,
-  cdmDatabaseSchema = "cdm",
-  cohortDatabaseSchema = "results",
-  cohortTable = "cohort",
-  cateStudySettings = study_settings,
-  covariateSettings = covariate_settings
+cateData <- OmopCate::getDbCateData(
+	connectionDetails = connectionDetails,
+	cdmDatabaseSchema = "cdm",
+	cohortDatabaseSchema = "results",
+	cohortTable = "cohort",
+	cateStudySettings = studySettings,
+	covariateSettings = covariateSettings
 )
 ```
 
@@ -46,27 +46,85 @@ FeatureExtraction for sparse covariates, obtains outcome data, and combines
 the resulting tables into `CateData`. The source temporary table is dropped
 during cleanup.
 
-## T-Learner
+## Outcome Models
 
-Create independent binary outcome models for the target and comparator arms,
-then configure a T-learner for an outcome included in `cateStudySettings`:
+Outcome models use explicit backend-neutral specifications. Wrap any
+PatientLevelPrediction `modelSettings` object, with optional
+`hyperParameterSettings`, or configure the native sparse glmnet backend:
 
 ```r
-targetModelSettings <- PatientLevelPrediction::setLassoLogisticRegression()
-comparatorModelSettings <- PatientLevelPrediction::setLassoLogisticRegression()
+plpSettings <- OmopCate::createPlpOutcomeModelSettings(
+	modelSettings = PatientLevelPrediction::setLassoLogisticRegression()
+)
+glmnetSettings <- OmopCate::createGlmnetOutcomeModelSettings(
+	outcomeType = "binary",
+	alpha = 1,
+	lambda = NULL,
+	nfolds = 10L,
+	seed = 1L
+)
+```
+
+For glmnet, `lambda = NULL` selects `lambda.1se` by deterministic cross-validation; a positive
+scalar fits a fixed penalty. `alpha` ranges from zero (ridge) to one (lasso).
+The internal outcome model adapter also supports `outcomeType = "continuous"`
+with explicitly supplied responses, for future pseudo-outcome learners. S- and
+T-learners still require binary outcomes; continuous clinical endpoints are not
+extracted. PLP model settings are passed through to PatientLevelPrediction.
+
+Binary tuning requires at least `nfolds` observations of each outcome class in
+the model's training population (each arm for a T-learner). Lower `nfolds` or set
+an explicit lambda for smaller populations. glmnet requires at least two feature
+columns and standardizes covariates internally. Tuning folds are not causal
+cross-fitting folds and do not group repeated episodes of the same subject.
+
+## Learners
+
+Configure an S-learner with one outcome model, or a T-learner with independent
+target and comparator specifications. Arms may use different backends:
+
+```r
+sLearnerSettings <- OmopCate::createSLearnerSettings(
+	outcomeId = 30L,
+	outcomeModelSettings = glmnetSettings
+)
 
 tLearnerSettings <- OmopCate::createTLearnerSettings(
 	outcomeId = 30L,
-	targetModelSettings = targetModelSettings,
-	comparatorModelSettings = comparatorModelSettings
+	targetOutcomeModelSettings = plpSettings,
+	comparatorOutcomeModelSettings = glmnetSettings
 )
 
 tLearner <- OmopCate::createCateLearner(cateSettings = tLearnerSettings)
+tLearner$fit(data = cateData, outputDirectory = "t-learner-results")
+models <- tLearner$getModel()
+predictions <- tLearner$predict(
+	data = cateData,
+	population = data.frame(rowId = requestedRowIds)
+)
 ```
 
-`tLearner` is configured but unfitted. After `fit()` completes successfully,
-`getModel()` returns a named list containing its raw target and comparator PLP
-models. T-learner prediction remains unavailable.
+`createCateLearner()` returns a configured, unfitted learner. `fit()` requires
+a new or empty output directory. Adapters save their fitted models there;
+T-learner models are stored under separate `target` and `comparator` directories.
+glmnet writes `model.rds`, containing the model, selected lambda, settings, and
+feature schema; PLP retains its `model` directory format. Reloading a complete
+fitted learner is not yet supported. Failed fits may leave partial artifacts;
+use a fresh output directory when retrying.
+After a successful fit, `getModel()` returns the raw backend model for an
+S-learner, or a named `target`/`comparator` list for a T-learner.
+
+Both learners return `rowId`, `mu0` (comparator risk), `mu1` (target risk), and
+`cate = mu0 - mu1` in the requested row order. Adapters normalize binary
+predictions as probabilities without applying a second inverse link to PLP output. Positive
+CATE indicates lower outcome risk under target treatment. S-learners add the
+treatment covariate internally. Explicit `interactionCovariateIds` are retained
+but currently trigger a warning and are ignored during fitting; omit the
+argument when no interactions are requested.
+
+This is a clean-break API: learner constructors no longer accept raw
+`modelSettings` or separate hyperparameter arguments. Put these in
+`createPlpOutcomeModelSettings()` and supply the resulting specification.
 
 ## Configuration
 

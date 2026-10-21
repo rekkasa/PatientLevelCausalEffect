@@ -1,182 +1,223 @@
 makeModelSettings <- function() {
-	structure(
-		.Data = list(
-			param = list(),
-			settings = list(modelType = "binary")
-		),
-		class = "modelSettings"
-	)
+	structure(.Data = list(), class = c("customModelSettings", "modelSettings"))
 }
 
 testthat::test_that(
-	desc = "S learner settings preserve the documented settings record",
+	desc = "PLP specifications preserve opaque models and optional tuning",
 	code = {
 		model <- makeModelSettings()
-		expected <- structure(
-			.Data = list(
-				outcomeId = 30L,
-				modelSettings = model,
-				hyperParameterSettings = NULL,
-				interactionCovariateIds = c(1001, 1002)
-			),
-			class = "SLearnerSettings"
-		)
-		settings <- createSLearnerSettings(
-			outcomeId = 30,
-			modelSettings = model,
-			interactionCovariateIds = c(1001, 1002)
+		tuning <- structure(.Data = list(), class = "hyperparameterSettings")
+		settings <- createPlpOutcomeModelSettings(
+			modelSettings = model, hyperParameterSettings = tuning
 		)
 		testthat::expect_identical(
 			object = settings,
-			expected = expected
+			expected = structure(
+				.Data = list(backend = "plp", modelSettings = model, hyperParameterSettings = tuning),
+				class = c("PlpOutcomeModelSettings", "OutcomeModelSettings")
+			)
 		)
-		testthat::expect_null(object = settings$hyperParameterSettings)
-	}
-)
-
-testthat::test_that(
-	desc = "S learner settings retain valid optional settings and interactions",
-	code = {
-		tuning <- structure(.Data = list(), class = "hyperparameterSettings")
-		settings <- createSLearnerSettings(
-			outcomeId = 30L,
-			modelSettings = makeModelSettings(),
-			hyperParameterSettings = tuning,
-			interactionCovariateIds = c(2, 1)
-		)
-		testthat::expect_identical(
-			object = settings$hyperParameterSettings,
-			expected = tuning
-		)
-		testthat::expect_identical(
-			object = settings$interactionCovariateIds,
-			expected = c(2, 1)
-		)
-	}
-)
-
-testthat::test_that(
-	desc = "S learner settings validate invalid inputs and interactions",
-	code = {
-		invalidOutcomes <- list(NULL, 0, -1, 1.5, Inf, c(1, 2))
-		purrr::walk(
-			.x = invalidOutcomes,
-			.f = function(value) {
-				testthat::expect_error(
-					object = createSLearnerSettings(
-						outcomeId = value,
-						modelSettings = makeModelSettings()
-					),
-					regexp = "outcomeId"
-				)
-			}
-		)
-		opaqueSettings <- structure(.Data = list(), class = "modelSettings")
-		testthat::expect_identical(
-			object = createSLearnerSettings(
-				outcomeId = 30L,
-				modelSettings = opaqueSettings
-			)$modelSettings,
-			expected = opaqueSettings
+		testthat::expect_null(
+			object = createPlpOutcomeModelSettings(modelSettings = model)$hyperParameterSettings
 		)
 		testthat::expect_error(
-			object = createSLearnerSettings(
-				outcomeId = 30L,
-				modelSettings = list()
-			),
-			regexp = "must inherit from modelSettings"
+			object = createPlpOutcomeModelSettings(modelSettings = list()),
+			regexp = "modelSettings must inherit"
 		)
 		testthat::expect_error(
-			object = createSLearnerSettings(
-				outcomeId = 30L,
-				modelSettings = makeModelSettings(),
-				hyperParameterSettings = list()
+			object = createPlpOutcomeModelSettings(
+				modelSettings = model, hyperParameterSettings = list()
 			),
 			regexp = "hyperParameterSettings"
 		)
-		invalidInteractions <- list(
-			c(),
-			c(1, 1),
-			c(1, NA),
-			c(1, 1.5),
-			c(0, 1)
-		)
-		purrr::walk(
-			.x = invalidInteractions,
-			.f = function(value) {
-				testthat::expect_error(
-					object = createSLearnerSettings(
-						outcomeId = 30L,
-						modelSettings = makeModelSettings(),
-						interactionCovariateIds = value
-					),
-					regexp = "interactionCovariateIds"
-				)
-			}
-		)
 	}
 )
 
 testthat::test_that(
-	desc = "T learner settings preserve independent arm configurations",
+	desc = "glmnet specifications preserve defaults and validate all fields",
 	code = {
-		target <- makeModelSettings()
-		comparator <- makeModelSettings()
-		expected <- structure(
-			.Data = list(
-				outcomeId = 30L,
-				targetModelSettings = target,
-				targetHyperParameterSettings = NULL,
-				comparatorModelSettings = comparator,
-				comparatorHyperParameterSettings = NULL
-			),
-			class = "TLearnerSettings"
-		)
-		settings <- createTLearnerSettings(
-			outcomeId = 30L,
-			targetModelSettings = target,
-			comparatorModelSettings = comparator
-		)
+		settings <- createGlmnetOutcomeModelSettings()
 		testthat::expect_identical(
 			object = settings,
-			expected = expected
+			expected = structure(
+				.Data = list(
+					backend = "glmnet", outcomeType = "binary", alpha = 1,
+					lambda = NULL, nfolds = 10L, seed = 1L
+				),
+				class = c("GlmnetOutcomeModelSettings", "OutcomeModelSettings")
+			)
 		)
-		testthat::expect_false(
-			object = "interactionCovariateIds" %in% names(settings)
+		testthat::expect_identical(
+			object = createGlmnetOutcomeModelSettings(
+				outcomeType = "continuous", alpha = 0, lambda = 0.1, nfolds = 3, seed = 0
+			)$outcomeType,
+			expected = "continuous"
 		)
+		invalidFields <- list(
+			outcomeType = list(NULL, NA_character_, "other", c("binary", "continuous")),
+			alpha = list(NULL, NA_real_, Inf, -0.1, 1.1, c(0, 1), "1", matrix(1), 1i),
+			lambda = list(NA_real_, Inf, 0, -1, numeric(), c(0.1, 0.2), "1"),
+			nfolds = list(NULL, NA_real_, Inf, 2, 3.5, .Machine$integer.max + 1, "3"),
+			seed = list(NULL, NA_real_, Inf, -1, 1.5, .Machine$integer.max + 1, "1")
+		)
+		for (field in names(invalidFields)) {
+			for (value in invalidFields[[field]]) {
+				arguments <- setNames(list(value), field)
+				testthat::expect_error(
+					object = do.call(what = createGlmnetOutcomeModelSettings, args = arguments),
+					regexp = field
+				)
+			}
+		}
 	}
 )
 
 testthat::test_that(
-	desc = "T learner settings validate each arm and optional tuning",
+	desc = "learner settings reject the removed PLP-specific arguments",
 	code = {
-		tuning <- structure(.Data = list(), class = "hyperparameterSettings")
-		settings <- createTLearnerSettings(
-			outcomeId = 30,
-			targetModelSettings = makeModelSettings(),
-			comparatorModelSettings = makeModelSettings(),
-			targetHyperParameterSettings = tuning,
-			comparatorHyperParameterSettings = tuning
-		)
-		testthat::expect_identical(
-			object = settings$targetHyperParameterSettings,
-			expected = tuning
+		testthat::expect_error(
+			object = createSLearnerSettings(outcomeId = 30L, modelSettings = makeModelSettings()),
+			regexp = "unused argument"
 		)
 		testthat::expect_error(
 			object = createTLearnerSettings(
-				outcomeId = c(30L, 40L),
-				targetModelSettings = makeModelSettings(),
+				outcomeId = 30L, targetModelSettings = makeModelSettings(),
 				comparatorModelSettings = makeModelSettings()
+			),
+			regexp = "unused arguments"
+		)
+		model <- createGlmnetOutcomeModelSettings()
+		testthat::expect_error(
+			object = createTLearnerSettings(
+				outcomeId = c(30L, 40L), targetOutcomeModelSettings = model,
+				comparatorOutcomeModelSettings = model
 			),
 			regexp = "outcomeId must be one positive whole number"
 		)
-		testthat::expect_error(
-			object = createTLearnerSettings(
-				outcomeId = 30L,
-				targetModelSettings = makeModelSettings(),
-				comparatorModelSettings = list()
-			),
-			regexp = "comparatorModelSettings must inherit from modelSettings"
+	}
+)
+
+testthat::test_that(
+	desc = "specification validators reject missing fields and malformed records",
+	code = {
+		specifications <- list(
+			createPlpOutcomeModelSettings(modelSettings = makeModelSettings()),
+			createGlmnetOutcomeModelSettings()
 		)
+		for (settings in specifications) {
+			for (field in names(settings)) {
+				malformed <- settings
+				malformed[[field]] <- NULL
+				testthat::expect_error(
+					object = OmopCate:::validateOutcomeModelSettings(settings = malformed),
+					regexp = "missing required fields"
+				)
+			}
+			malformed <- settings
+			malformed$backend <- "other"
+			testthat::expect_error(
+				object = OmopCate:::validateOutcomeModelSettings(settings = malformed),
+				regexp = "backend"
+			)
+			malformed <- c(settings, settings["backend"])
+			class(malformed) <- class(settings)
+			testthat::expect_error(
+				object = OmopCate:::validateOutcomeModelSettings(settings = malformed),
+				regexp = "OutcomeModelSettings"
+			)
+		}
+		for (settings in list(
+			list(), structure(1, class = "OutcomeModelSettings"),
+			structure(list(), class = c(
+				"PlpOutcomeModelSettings", "GlmnetOutcomeModelSettings", "OutcomeModelSettings"
+			))
+		)) {
+			testthat::expect_error(
+				object = OmopCate:::validateOutcomeModelSettings(settings = settings),
+				regexp = "OutcomeModelSettings"
+			)
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "S learner settings preserve specifications and interaction behavior",
+	code = {
+		model <- createPlpOutcomeModelSettings(modelSettings = makeModelSettings())
+		settings <- createSLearnerSettings(
+			outcomeId = 30, outcomeModelSettings = model, interactionCovariateIds = c(2, 1)
+		)
+		testthat::expect_identical(
+			object = settings,
+			expected = structure(
+				.Data = list(
+					outcomeId = 30L, outcomeModelSettings = model, interactionCovariateIds = c(2, 1)
+				),
+				class = "SLearnerSettings"
+			)
+		)
+		testthat::expect_null(
+			object = createSLearnerSettings(
+				outcomeId = 30L, outcomeModelSettings = model
+			)$interactionCovariateIds
+		)
+		for (value in list(NULL, 0, -1, 1.5, Inf, c(1, 2))) {
+			testthat::expect_error(
+				object = createSLearnerSettings(outcomeId = value, outcomeModelSettings = model),
+				regexp = "outcomeId"
+			)
+		}
+		for (value in list(NULL, numeric(), c(1, 1), c(1, NA), c(1, 1.5), c(0, 1))) {
+			testthat::expect_error(
+				object = createSLearnerSettings(
+					outcomeId = 30L, outcomeModelSettings = model, interactionCovariateIds = value
+				),
+				regexp = "interactionCovariateIds"
+			)
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "T learner settings preserve independent backend specifications",
+	code = {
+		target <- createPlpOutcomeModelSettings(modelSettings = makeModelSettings())
+		comparator <- createGlmnetOutcomeModelSettings()
+		settings <- createTLearnerSettings(
+			outcomeId = 30L,
+			targetOutcomeModelSettings = target,
+			comparatorOutcomeModelSettings = comparator
+		)
+		testthat::expect_identical(
+			object = settings,
+			expected = structure(
+				.Data = list(
+					outcomeId = 30L, targetOutcomeModelSettings = target,
+					comparatorOutcomeModelSettings = comparator
+				),
+				class = "TLearnerSettings"
+			)
+		)
+		for (invalid in list(list(), makeModelSettings(),
+			createGlmnetOutcomeModelSettings(outcomeType = "continuous"))) {
+			testthat::expect_error(
+				object = createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = invalid),
+				regexp = "outcomeModelSettings"
+			)
+			testthat::expect_error(
+				object = createTLearnerSettings(
+					outcomeId = 30L, targetOutcomeModelSettings = invalid,
+					comparatorOutcomeModelSettings = comparator
+				),
+				regexp = "targetOutcomeModelSettings"
+			)
+			testthat::expect_error(
+				object = createTLearnerSettings(
+					outcomeId = 30L, targetOutcomeModelSettings = target,
+					comparatorOutcomeModelSettings = invalid
+				),
+				regexp = "comparatorOutcomeModelSettings"
+			)
+		}
 	}
 )

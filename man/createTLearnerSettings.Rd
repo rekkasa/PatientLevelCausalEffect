@@ -6,22 +6,16 @@
 \usage{
 createTLearnerSettings(
   outcomeId,
-  targetModelSettings,
-  comparatorModelSettings,
-  targetHyperParameterSettings = NULL,
-  comparatorHyperParameterSettings = NULL
+  targetOutcomeModelSettings,
+  comparatorOutcomeModelSettings
 )
 }
 \arguments{
 \item{outcomeId}{Positive outcome cohort identifier.}
 
-\item{targetModelSettings}{Target-arm PatientLevelPrediction modelSettings object.}
+\item{targetOutcomeModelSettings}{Target-arm binary outcome model specification.}
 
-\item{comparatorModelSettings}{Comparator-arm PatientLevelPrediction modelSettings object.}
-
-\item{targetHyperParameterSettings}{Optional target tuning settings.}
-
-\item{comparatorHyperParameterSettings}{Optional comparator tuning settings.}
+\item{comparatorOutcomeModelSettings}{Comparator-arm binary outcome model specification.}
 }
 \value{
 A classed \code{TLearnerSettings} list.
@@ -30,14 +24,10 @@ A classed \code{TLearnerSettings} list.
 Create binary T-learner settings
 }
 \examples{
-model <- structure(
-  .Data = list(param = list(), settings = list(modelType = "binary")),
-  class = "modelSettings"
-)
 settings <- createTLearnerSettings(
-  outcomeId = 30L,
-  targetModelSettings = model,
-  comparatorModelSettings = model
+	outcomeId = 30L,
+	targetOutcomeModelSettings = createGlmnetOutcomeModelSettings(),
+	comparatorOutcomeModelSettings = createGlmnetOutcomeModelSettings()
 )
 stopifnot(inherits(x = settings, what = "TLearnerSettings"))
 }

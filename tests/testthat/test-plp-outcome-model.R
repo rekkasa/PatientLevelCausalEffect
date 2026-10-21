@@ -84,37 +84,40 @@ testthat::test_that(
 			list(search = "grid"),
 			class = "hyperparameterSettings"
 		)
-		model <- OmopCate:::PlpOutcomeModel$new(
+		settings <- createPlpOutcomeModelSettings(
 			modelSettings = modelSettings,
 			hyperParameterSettings = hyperParameterSettings
 		)
+		model <- OmopCate:::PlpOutcomeModel$new(outcomeModelSettings = settings)
 		testthat::expect_false(object = model$isFitted())
 		testthat::expect_identical(
 			object = model$getSettings(),
-			expected = list(
-				modelSettings = modelSettings,
-				hyperParameterSettings = hyperParameterSettings
-			)
+			expected = settings
 		)
 		opaqueSettings <- structure(list(), class = "modelSettings")
 		testthat::expect_identical(
 			object = OmopCate:::PlpOutcomeModel$new(
-				modelSettings = opaqueSettings
+				outcomeModelSettings = createPlpOutcomeModelSettings(modelSettings = opaqueSettings)
 			)$getSettings()$modelSettings,
 			expected = opaqueSettings
 		)
 		testthat::expect_error(
 			object = OmopCate:::PlpOutcomeModel$new(
-				modelSettings = list()
+				outcomeModelSettings = list()
 			),
-			regexp = "must inherit from modelSettings"
+			regexp = "outcomeModelSettings"
 		)
 		testthat::expect_error(
 			object = OmopCate:::PlpOutcomeModel$new(
-				modelSettings = modelSettings,
-				hyperParameterSettings = list()
+				outcomeModelSettings = modelSettings
 			),
-			regexp = "hyperParameterSettings"
+			regexp = "outcomeModelSettings"
+		)
+		wrongBackend <- settings
+		wrongBackend$backend <- "glmnet"
+		testthat::expect_error(
+			object = OmopCate:::PlpOutcomeModel$new(outcomeModelSettings = wrongBackend),
+			regexp = "outcomeModelSettings"
 		)
 	}
 )
@@ -128,6 +131,7 @@ testthat::test_that(
 		originalPopulation <- population
 		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
 		fitArguments <- NULL
+		saveArguments <- NULL
 		splitPopulation <- NULL
 		defaultHyperParameters <- structure(
 			list(search = "grid"),
@@ -159,12 +163,17 @@ testthat::test_that(
 				)
 				fittedModel
 			},
+			savePlpModel = function(plpModel, dirPath) {
+				saveArguments <<- list(plpModel = plpModel, dirPath = dirPath)
+			},
 			.package = "PatientLevelPrediction"
 		)
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 		model <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings()
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
 		)
 		result <- model$fit(
 			data = cateData,
@@ -172,6 +181,10 @@ testthat::test_that(
 			outputDirectory = outputDirectory
 		)
 		testthat::expect_identical(object = result, expected = fittedModel)
+		testthat::expect_identical(
+			object = saveArguments,
+			expected = list(plpModel = fittedModel, dirPath = file.path(outputDirectory, "model"))
+		)
 		testthat::expect_true(object = model$isFitted())
 		testthat::expect_true(object = dir.exists(outputDirectory))
 		testthat::expect_identical(
@@ -224,6 +237,7 @@ testthat::test_that(
 		population <- makeOutcomeModelPopulation()
 		population <- population[population$treatment == 1L, ]
 		testthat::local_mocked_bindings(
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
 			splitData = function(plpData, population, splitSettings) {
 				list(Train = makeMockTrainData(
 					plpData = plpData,
@@ -244,7 +258,9 @@ testthat::test_that(
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 		model <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings()
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
 		)
 		testthat::expect_s3_class(
 			object = model$fit(
@@ -269,6 +285,7 @@ testthat::test_that(
 		)
 		receivedHyperParameters <- NULL
 		testthat::local_mocked_bindings(
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
 			splitData = function(plpData, population, splitSettings) {
 				list(Train = makeMockTrainData(
 					plpData = plpData,
@@ -291,8 +308,10 @@ testthat::test_that(
 		dir.create(outputDirectory)
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 		model <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings(),
-			hyperParameterSettings = explicitHyperParameters
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings(),
+				hyperParameterSettings = explicitHyperParameters
+			)
 		)
 		testthat::expect_s3_class(
 			object = model$fit(
@@ -316,7 +335,9 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		population <- makeOutcomeModelPopulation()
 		model <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings()
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
 		)
 		missingColumn <- population[, setdiff(names(population), "timeAtRisk")]
 		testthat::expect_error(
@@ -369,6 +390,7 @@ testthat::test_that(
 		trainingPopulation <- makeOutcomeModelPopulation()
 		predictArguments <- NULL
 		testthat::local_mocked_bindings(
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
 			splitData = function(plpData, population, splitSettings) {
 				list(Train = makeMockTrainData(
 					plpData = plpData,
@@ -389,14 +411,16 @@ testthat::test_that(
 					population = population,
 					timepoint = timepoint
 				)
-				data.frame(rowId = c(3, 1), value = c(1.2, -0.2))
+				data.frame(rowId = c(3, 1), value = c(0.8, 0.2))
 			},
 			.package = "PatientLevelPrediction"
 		)
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 		model <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings()
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
 		)
 		model$fit(
 			data = cateData,
@@ -405,11 +429,11 @@ testthat::test_that(
 		)
 		predictionPopulation <- data.frame(rowId = c(1, 3))
 		testthat::expect_identical(
-			object = model$predictRisk(
+			object = model$predict(
 				data = cateData,
 				population = predictionPopulation
 			),
-			expected = c(-0.2, 1.2)
+			expected = c(0.2, 0.8)
 		)
 		testthat::expect_identical(
 			object = predictArguments$timepoint,
@@ -430,6 +454,7 @@ testthat::test_that(
 		trainingPopulation <- makeOutcomeModelPopulation()
 		predictions <- data.frame(rowId = c(1, 3), value = c(0.2, 0.8))
 		testthat::local_mocked_bindings(
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
 			splitData = function(plpData, population, splitSettings) {
 				list(Train = makeMockTrainData(
 					plpData = plpData,
@@ -451,10 +476,12 @@ testthat::test_that(
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 		model <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings()
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
 		)
 		testthat::expect_error(
-			object = model$predictRisk(
+			object = model$predict(
 				data = cateData,
 				population = data.frame(rowId = 1)
 			),
@@ -468,15 +495,22 @@ testthat::test_that(
 		mismatchedData <- makeOutcomeModelData(covariateIds = c(101, 999))
 		withr::defer(expr = Andromeda::close(mismatchedData))
 		testthat::expect_error(
-			object = model$predictRisk(
+			object = model$predict(
 				data = mismatchedData,
 				population = data.frame(rowId = c(1, 3))
 			),
 			regexp = "Feature schema mismatch"
 		)
+		for (values in list(c(-0.2, 0.8), c(0.2, 1.2))) {
+			predictions <- data.frame(rowId = c(1, 3), value = values)
+			testthat::expect_error(
+				object = model$predict(data = cateData, population = data.frame(rowId = c(1, 3))),
+				regexp = "probabilit|\\[0, 1\\]"
+			)
+		}
 		predictions <- data.frame(rowId = c(1, 3), value = c(0.2, Inf))
 		testthat::expect_error(
-			object = model$predictRisk(
+			object = model$predict(
 				data = cateData,
 				population = data.frame(rowId = c(1, 3))
 			),
@@ -484,15 +518,15 @@ testthat::test_that(
 		)
 		predictions <- data.frame(rowId = c(1, 1), value = c(0.2, 0.8))
 		testthat::expect_error(
-			object = model$predictRisk(
+			object = model$predict(
 				data = cateData,
 				population = data.frame(rowId = c(1, 3))
 			),
-			regexp = "PLP predictions\\$rowId"
+			regexp = "predictions\\$rowId"
 		)
 		predictions <- data.frame(rowId = 1, value = 0.2)
 		testthat::expect_error(
-			object = model$predictRisk(
+			object = model$predict(
 				data = cateData,
 				population = data.frame(rowId = c(1, 3))
 			),
@@ -509,6 +543,7 @@ testthat::test_that(
 		population <- makeOutcomeModelPopulation()
 		fitCount <- 0L
 		testthat::local_mocked_bindings(
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
 			splitData = function(plpData, population, splitSettings) {
 				list(Train = makeMockTrainData(
 					plpData = plpData,
@@ -540,7 +575,9 @@ testthat::test_that(
 		withr::defer(expr = unlink(secondDirectory, recursive = TRUE))
 		withr::defer(expr = unlink(thirdDirectory, recursive = TRUE))
 		model <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings()
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
 		)
 		model$fit(
 			data = cateData,
@@ -557,7 +594,7 @@ testthat::test_that(
 		)
 		testthat::expect_true(object = model$isFitted())
 		testthat::expect_identical(
-			object = model$predictRisk(
+			object = model$predict(
 				data = cateData,
 				population = data.frame(rowId = c(1, 3))
 			),
@@ -569,7 +606,7 @@ testthat::test_that(
 			outputDirectory = thirdDirectory
 		)
 		testthat::expect_identical(
-			object = model$predictRisk(
+			object = model$predict(
 				data = cateData,
 				population = data.frame(rowId = c(1, 3))
 			),
@@ -610,19 +647,22 @@ testthat::test_that(
 			predictPlp = function(plpModel, plpData, population, timepoint) {
 				data.frame(rowId = population$rowId, value = 0.5)
 			},
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
 			.package = "PatientLevelPrediction"
 		)
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 		model <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings()
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
 		)
 		model$fit(
 			data = cateData,
 			population = population,
 			outputDirectory = outputDirectory
 		)
-		model$predictRisk(
+		model$predict(
 			data = cateData,
 			population = data.frame(rowId = c(1, 3))
 		)
@@ -635,10 +675,12 @@ testthat::test_that(
 			regexp = "columns"
 		)
 		unfittedModel <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings()
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
 		)
 		testthat::expect_error(
-			object = unfittedModel$predictRisk(
+			object = unfittedModel$predict(
 				data = cateData,
 				population = data.frame(rowId = c(1, 3))
 			),
@@ -661,6 +703,116 @@ testthat::test_that(
 )
 
 testthat::test_that(
+	desc = "PlpOutcomeModel preserves real PLP Cyclops logistic probabilities and row order",
+	code = {
+		cateData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(cateData))
+		covariates <- OmopCate:::collectTable(cateData$covariates)
+		covariateValues <- c(-2, -1, 1, 2)
+		selectedCovariate <- covariates$covariateId == 101
+		covariates$covariateValue[selectedCovariate] <-
+			covariateValues[covariates$rowId[selectedCovariate]]
+		cateData[["covariates"]] <- covariates
+		population <- makeOutcomeModelPopulation()
+		modelSettings <- makeOutcomeModelSettings()
+		modelSettings$settings$cyclopsModelType <- "logistic"
+		modelSettings$settings$predict <- PatientLevelPrediction:::predictCyclops
+		fittedModel <- structure(
+			.Data = list(
+				modelDesign = list(modelSettings = modelSettings),
+				model = list(
+					coefficients = data.frame(covariateIds = c(101, 102), betas = c(0.8, -0.4)),
+					modelType = "logistic"
+				),
+				preprocessing = list()
+			),
+			class = "plpModel",
+			modelType = "binary"
+		)
+		testthat::local_mocked_bindings(
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeMockTrainData(plpData = plpData, population = population))
+			},
+			fitPlp = function(...) fittedModel,
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
+			.package = "PatientLevelPrediction"
+		)
+		model <- OmopCate:::PlpOutcomeModel$new(
+			outcomeModelSettings = createPlpOutcomeModelSettings(modelSettings = modelSettings)
+		)
+		outputDirectory <- tempfile(pattern = "plp-logistic-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		model$fit(data = cateData, population = population, outputDirectory = outputDirectory)
+		predictionPopulation <- data.frame(rowId = c(4, 3, 2, 1))
+		testthat::expect_equal(
+			object = model$predict(data = cateData, population = predictionPopulation),
+			expected = stats::plogis(q = 0.8 * rev(covariateValues) - 0.4)
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData$covariates),
+			expected = covariates
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "PlpOutcomeModel preserves all fitted state when saving fails",
+	code = {
+		cateData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(cateData))
+		changedData <- makeOutcomeModelData(covariateIds = c(101, 999))
+		withr::defer(expr = Andromeda::close(changedData))
+		changedData@studySettings$riskWindowEnd <- 20L
+		population <- makeOutcomeModelPopulation()
+		failSave <- TRUE
+		fitCount <- 0L
+		testthat::local_mocked_bindings(
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeMockTrainData(plpData = plpData, population = population))
+			},
+			fitPlp = function(...) {
+				fitCount <<- fitCount + 1L
+				structure(list(id = fitCount), class = "plpModel")
+			},
+			savePlpModel = function(plpModel, dirPath) {
+				if (failSave) {
+					rlang::abort("PLP saving failed")
+				}
+			},
+			predictPlp = function(plpModel, plpData, population, timepoint) {
+				testthat::expect_identical(object = timepoint, expected = 14L)
+				data.frame(rowId = population$rowId, value = plpModel$id / 10)
+			},
+			.package = "PatientLevelPrediction"
+		)
+		model <- OmopCate:::PlpOutcomeModel$new(
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
+		)
+		directories <- vapply(seq_len(3), function(index) tempfile(pattern = "plp-save-"), "")
+		withr::defer(expr = unlink(directories, recursive = TRUE))
+		testthat::expect_error(
+			object = model$fit(data = cateData, population = population, outputDirectory = directories[1]),
+			regexp = "PLP saving failed"
+		)
+		testthat::expect_false(object = model$isFitted())
+		failSave <- FALSE
+		model$fit(data = cateData, population = population, outputDirectory = directories[2])
+		failSave <- TRUE
+		testthat::expect_error(
+			object = model$fit(data = changedData, population = population, outputDirectory = directories[3]),
+			regexp = "PLP saving failed"
+		)
+		testthat::expect_true(object = model$isFitted())
+		testthat::expect_identical(
+			object = model$predict(data = cateData, population = data.frame(rowId = c(1, 3))),
+			expected = c(0.2, 0.2)
+		)
+	}
+)
+
+testthat::test_that(
 	desc = "PlpOutcomeModel keeps logging failures out of PLP operations",
 	code = {
 		cateData <- makeOutcomeModelData()
@@ -671,6 +823,7 @@ testthat::test_that(
 			.package = "OmopCate"
 		)
 		testthat::local_mocked_bindings(
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
 			splitData = function(plpData, population, splitSettings) {
 				list(Train = makeMockTrainData(
 					plpData = plpData,
@@ -691,7 +844,9 @@ testthat::test_that(
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 		model <- OmopCate:::PlpOutcomeModel$new(
-			modelSettings = makeOutcomeModelSettings()
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
 		)
 		testthat::expect_s3_class(
 			object = model$fit(

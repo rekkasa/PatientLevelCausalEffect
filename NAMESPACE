@@ -2,11 +2,17 @@
 
 export(createCateLearner)
 export(createCateStudySettings)
+export(createGlmnetOutcomeModelSettings)
+export(createPlpOutcomeModelSettings)
 export(createSLearnerSettings)
 export(createTLearnerSettings)
 export(getDbCateData)
 export(toSparseMatrix)
 importClassesFrom(FeatureExtraction,CovariateData)
+importFrom(glmnet,
+  cv.glmnet,
+  glmnet
+)
 importFrom(methods,
   new,
   setClass,
