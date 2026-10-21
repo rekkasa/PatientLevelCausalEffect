@@ -76,6 +76,21 @@ makeTLearnerMockTrainData <- function(plpData, population) {
 	)
 }
 
+configureTLearnerForPrediction <- function(
+	learner,
+	comparatorPredictRisk,
+	targetPredictRisk
+) {
+	privateState <- learner$.__enclos_env__$private
+	privateState$comparatorOutcomeModel <- list(
+		predictRisk = comparatorPredictRisk
+	)
+	privateState$targetOutcomeModel <- list(predictRisk = targetPredictRisk)
+	privateState$comparatorPlpModel <- structure(list(), class = "plpModel")
+	privateState$targetPlpModel <- structure(list(), class = "plpModel")
+	invisible(learner)
+}
+
 addTLearnerTreatmentCollision <- function(data, collisionType) {
 	if (collisionType == "covariateId") {
 		covariates <- OmopCate:::collectTable(data$covariates)
@@ -769,5 +784,545 @@ testthat::test_that(
 			outputDirectory = outputDirectory
 		))
 		testthat::expect_true(object = learner$isFitted())
+	}
+)
+
+testthat::test_that(
+	desc = "TLearner predicts both arms in requested order without mutation",
+	code = {
+		cateData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(cateData))
+		settings <- createTLearnerSettings(
+			outcomeId = 30L,
+			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorModelSettings = makeTLearnerModelSettings(
+				identifier = "comparator"
+			)
+		)
+		unfittedLearner <- createCateLearner(cateSettings = settings)
+		predictionPopulation <- data.frame(
+			rowId = c(4, 1),
+			unused = c("a", "b")
+		)
+		testthat::expect_error(
+			object = unfittedLearner$predict(
+				data = cateData,
+				population = predictionPopulation
+			),
+			regexp = "Call fit"
+		)
+		learner <- createCateLearner(cateSettings = settings)
+		comparatorCalls <- list()
+		targetCalls <- list()
+		events <- character()
+		originalPopulation <- OmopCate:::collectTable(cateData@population)
+		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
+		originalCovariateRef <- OmopCate:::collectTable(cateData$covariateRef)
+		originalAnalysisRef <- OmopCate:::collectTable(cateData$analysisRef)
+		originalOutcomes <- OmopCate:::collectTable(cateData@outcomes)
+		testthat::local_mocked_bindings(
+			logCateEvent = function(level, event, fields) {
+				events <<- c(events, event)
+			},
+			.package = "OmopCate"
+		)
+		configureTLearnerForPrediction(
+			learner = learner,
+			comparatorPredictRisk = function(data, population) {
+				comparatorCalls[[length(comparatorCalls) + 1L]] <<- list(
+					data = data,
+					population = population,
+					covariateIds = OmopCate:::collectTable(data$covariates)$covariateId
+				)
+				c(0.30, 0.10)
+			},
+			targetPredictRisk = function(data, population) {
+				targetCalls[[length(targetCalls) + 1L]] <<- list(
+					data = data,
+					population = population,
+					covariateIds = OmopCate:::collectTable(data$covariates)$covariateId
+				)
+				c(0.20, 0.25)
+			}
+		)
+		privateState <- learner$.__enclos_env__$private
+		fittedState <- list(
+			targetOutcomeModel = privateState$targetOutcomeModel,
+			comparatorOutcomeModel = privateState$comparatorOutcomeModel,
+			targetPlpModel = privateState$targetPlpModel,
+			comparatorPlpModel = privateState$comparatorPlpModel
+		)
+
+		result <- learner$predict(
+			data = cateData,
+			population = predictionPopulation
+		)
+
+		testthat::expect_s3_class(object = result, class = "data.frame")
+		testthat::expect_identical(
+			object = names(result),
+			expected = c("rowId", "mu0", "mu1", "cate")
+		)
+		testthat::expect_equal(
+			object = result,
+			expected = data.frame(
+				rowId = c(4, 1),
+				mu0 = c(0.30, 0.10),
+				mu1 = c(0.20, 0.25),
+				cate = c(0.10, -0.15)
+			)
+		)
+		testthat::expect_length(object = comparatorCalls, n = 1L)
+		testthat::expect_length(object = targetCalls, n = 1L)
+		for (call in c(comparatorCalls, targetCalls)) {
+			testthat::expect_identical(object = call$data, expected = cateData)
+			testthat::expect_identical(
+				object = call$population,
+				expected = predictionPopulation
+			)
+			testthat::expect_identical(
+				object = call$population$rowId,
+				expected = c(4, 1)
+			)
+			testthat::expect_false(object = 999 %in% call$covariateIds)
+		}
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData@population),
+			expected = originalPopulation
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData$covariates),
+			expected = originalCovariates
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData$covariateRef),
+			expected = originalCovariateRef
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData$analysisRef),
+			expected = originalAnalysisRef
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData@outcomes),
+			expected = originalOutcomes
+		)
+		testthat::expect_identical(
+			object = predictionPopulation,
+			expected = data.frame(rowId = c(4, 1), unused = c("a", "b"))
+		)
+		testthat::expect_identical(
+			object = list(
+				targetOutcomeModel = privateState$targetOutcomeModel,
+				comparatorOutcomeModel = privateState$comparatorOutcomeModel,
+				targetPlpModel = privateState$targetPlpModel,
+				comparatorPlpModel = privateState$comparatorPlpModel
+			),
+			expected = fittedState
+		)
+		testthat::expect_true(object = all(c(
+			"t_learner.predict.started",
+			"t_learner.predict.completed"
+		) %in% events))
+	}
+)
+
+testthat::test_that(
+	desc = "TLearner rejects invalid prediction inputs before invoking models",
+	code = {
+		cateData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(cateData))
+		settings <- createTLearnerSettings(
+			outcomeId = 30L,
+			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorModelSettings = makeTLearnerModelSettings(
+				identifier = "comparator"
+			)
+		)
+		learner <- createCateLearner(cateSettings = settings)
+		comparatorCallCount <- 0L
+		targetCallCount <- 0L
+		configureTLearnerForPrediction(
+			learner = learner,
+			comparatorPredictRisk = function(data, population) {
+				comparatorCallCount <<- comparatorCallCount + 1L
+				c(0.2, 0.3)
+			},
+			targetPredictRisk = function(data, population) {
+				targetCallCount <<- targetCallCount + 1L
+				c(0.1, 0.2)
+			}
+		)
+		invalidPopulations <- list(
+			missingRowId = data.frame(other = 1),
+			empty = data.frame(rowId = numeric()),
+			missing = data.frame(rowId = c(1, NA_real_)),
+			duplicated = data.frame(rowId = c(1, 1)),
+			fractional = data.frame(rowId = 1.5),
+			nonFinite = data.frame(rowId = Inf),
+			unmatched = data.frame(rowId = 99)
+		)
+		for (invalidPopulation in invalidPopulations) {
+			testthat::expect_error(
+				object = learner$predict(
+					data = cateData,
+					population = invalidPopulation
+				),
+				regexp = "rowId|population"
+			)
+		}
+		testthat::expect_identical(object = comparatorCallCount, expected = 0L)
+		testthat::expect_identical(object = targetCallCount, expected = 0L)
+		invalidData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(invalidData))
+		invalidDataPopulation <- OmopCate:::collectTable(invalidData@population)
+		invalidDataPopulation$treatment[1] <- 2L
+		invalidData@population <- invalidDataPopulation
+		testthat::expect_error(
+			object = learner$predict(
+				data = invalidData,
+				population = data.frame(rowId = c(1, 4))
+			),
+			regexp = "treatment"
+		)
+		closedData <- makeTLearnerData()
+		Andromeda::close(closedData)
+		testthat::expect_error(
+			object = learner$predict(
+				data = closedData,
+				population = data.frame(rowId = c(1, 4))
+			)
+		)
+		testthat::expect_identical(object = comparatorCallCount, expected = 0L)
+		testthat::expect_identical(object = targetCallCount, expected = 0L)
+	}
+)
+
+testthat::test_that(
+	desc = "TLearner prediction uses fitted model schemas and ordered risks",
+	code = {
+		cateData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(cateData))
+		settings <- createTLearnerSettings(
+			outcomeId = 30L,
+			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorModelSettings = makeTLearnerModelSettings(
+				identifier = "comparator"
+			)
+		)
+		learner <- createCateLearner(cateSettings = settings)
+		fitCount <- 0L
+		predictionCalls <- integer()
+		testthat::local_mocked_bindings(
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeTLearnerMockTrainData(
+					plpData = plpData,
+					population = population
+				))
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				fitCount <<- fitCount + 1L
+				structure(list(id = fitCount), class = "plpModel")
+			},
+			savePlpModel = function(plpModel, dirPath) {
+				dir.create(path = dirPath, recursive = TRUE)
+				file.create(file.path(dirPath, "mock-model"))
+				dirPath
+			},
+			predictPlp = function(plpModel, plpData, population, timepoint) {
+				predictionCalls <<- c(predictionCalls, plpModel$id)
+				values <- if (plpModel$id == 1L) {
+					c("4" = 0.20, "1" = 0.25)
+				} else {
+					c("4" = 0.30, "1" = 0.10)
+				}
+				returnedRowIds <- rev(population$rowId)
+				data.frame(
+					rowId = returnedRowIds,
+					value = unname(values[as.character(returnedRowIds)])
+				)
+			},
+			.package = "PatientLevelPrediction"
+		)
+		outputDirectory <- tempfile(pattern = "t-learner-prediction-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		learner$fit(data = cateData, outputDirectory = outputDirectory)
+
+		result <- learner$predict(
+			data = cateData,
+			population = data.frame(rowId = c(4, 1), unused = c("a", "b"))
+		)
+
+		testthat::expect_true(object = learner$isFitted())
+		testthat::expect_equal(
+			object = result,
+			expected = data.frame(
+				rowId = c(4, 1),
+				mu0 = c(0.30, 0.10),
+				mu1 = c(0.20, 0.25),
+				cate = c(0.10, -0.15)
+			)
+		)
+		testthat::expect_identical(object = predictionCalls, expected = c(2L, 1L))
+		mismatchedData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(mismatchedData))
+		mismatchedCovariateRef <- OmopCate:::collectTable(
+			mismatchedData$covariateRef
+		)
+		mismatchedData$covariateRef <- rbind(
+			mismatchedCovariateRef,
+			data.frame(
+				covariateId = 102,
+				covariateName = "Covariate 102",
+				analysisId = 2,
+				conceptId = 0
+			)
+		)
+		testthat::expect_error(
+			object = learner$predict(
+				data = mismatchedData,
+				population = data.frame(rowId = c(4, 1))
+			),
+			regexp = "Feature schema mismatch"
+		)
+		testthat::expect_identical(object = predictionCalls, expected = c(2L, 1L))
+	}
+)
+
+testthat::test_that(
+	desc = "TLearner rejects invalid probabilities and preserves primary outcomes",
+	code = {
+		cateData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(cateData))
+		settings <- createTLearnerSettings(
+			outcomeId = 30L,
+			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorModelSettings = makeTLearnerModelSettings(
+				identifier = "comparator"
+			)
+		)
+		invalidPredictions <- list(
+			wrongLength = 0.2,
+			nonNumeric = c("0.2", "0.3"),
+			missing = c(0.2, NA_real_),
+			nonFinite = c(0.2, Inf),
+			belowRange = c(-0.1, 0.2),
+			aboveRange = c(0.2, 1.1)
+		)
+		for (invalidPrediction in invalidPredictions) {
+			learner <- createCateLearner(cateSettings = settings)
+			targetCallCount <- 0L
+			configureTLearnerForPrediction(
+				learner = learner,
+				comparatorPredictRisk = function(data, population) invalidPrediction,
+				targetPredictRisk = function(data, population) {
+					targetCallCount <<- targetCallCount + 1L
+					c(0.1, 0.2)
+				}
+			)
+			testthat::expect_error(
+				object = learner$predict(
+					data = cateData,
+					population = data.frame(rowId = c(4, 1))
+				),
+				regexp = "mu0 and mu1"
+			)
+			testthat::expect_identical(object = targetCallCount, expected = 1L)
+		}
+		targetInvalidLearner <- createCateLearner(cateSettings = settings)
+		configureTLearnerForPrediction(
+			learner = targetInvalidLearner,
+			comparatorPredictRisk = function(data, population) c(0.2, 0.3),
+			targetPredictRisk = function(data, population) c(0.1, Inf)
+		)
+		testthat::expect_error(
+			object = targetInvalidLearner$predict(
+				data = cateData,
+				population = data.frame(rowId = c(4, 1))
+			),
+			regexp = "mu0 and mu1"
+		)
+		learner <- createCateLearner(cateSettings = settings)
+		targetOutcomeModel <- list(
+			predictRisk = function(data, population) {
+				rlang::abort("simulated target prediction failure")
+			}
+		)
+		configureTLearnerForPrediction(
+			learner = learner,
+			comparatorPredictRisk = function(data, population) c(0.2, 0.3),
+			targetPredictRisk = targetOutcomeModel$predictRisk
+		)
+		privateState <- learner$.__enclos_env__$private
+		fittedState <- list(
+			targetOutcomeModel = privateState$targetOutcomeModel,
+			comparatorOutcomeModel = privateState$comparatorOutcomeModel,
+			targetPlpModel = privateState$targetPlpModel,
+			comparatorPlpModel = privateState$comparatorPlpModel
+		)
+		workingLearner <- createCateLearner(cateSettings = settings)
+		configureTLearnerForPrediction(
+			learner = workingLearner,
+			comparatorPredictRisk = function(data, population) c(0.3, 0.1),
+			targetPredictRisk = function(data, population) c(0.2, 0.25)
+		)
+		testthat::local_mocked_bindings(
+			logCateEvent = function(level, event, fields) {
+				rlang::abort("simulated logging failure")
+			},
+			.package = "OmopCate"
+		)
+		testthat::expect_error(
+			object = learner$predict(
+				data = cateData,
+				population = data.frame(rowId = c(4, 1))
+			),
+			regexp = "simulated target prediction failure"
+		)
+		testthat::expect_identical(
+			object = list(
+				targetOutcomeModel = privateState$targetOutcomeModel,
+				comparatorOutcomeModel = privateState$comparatorOutcomeModel,
+				targetPlpModel = privateState$targetPlpModel,
+				comparatorPlpModel = privateState$comparatorPlpModel
+			),
+			expected = fittedState
+		)
+		testthat::expect_silent(
+			workingResult <- workingLearner$predict(
+				data = cateData,
+				population = data.frame(rowId = c(4, 1))
+			)
+		)
+		testthat::expect_equal(
+			object = workingResult,
+			expected = data.frame(
+				rowId = c(4, 1),
+				mu0 = c(0.3, 0.1),
+				mu1 = c(0.2, 0.25),
+				cate = c(0.1, -0.15)
+			)
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "TLearner preserves inputs and state after model prediction failures",
+	code = {
+		cateData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(cateData))
+		predictionPopulation <- data.frame(
+			rowId = c(4, 1),
+			unused = c("a", "b")
+		)
+		settings <- createTLearnerSettings(
+			outcomeId = 30L,
+			targetModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorModelSettings = makeTLearnerModelSettings(
+				identifier = "comparator"
+			)
+		)
+		learner <- createCateLearner(cateSettings = settings)
+		originalPopulation <- OmopCate:::collectTable(cateData@population)
+		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
+		originalCovariateRef <- OmopCate:::collectTable(cateData$covariateRef)
+		originalAnalysisRef <- OmopCate:::collectTable(cateData$analysisRef)
+		originalOutcomes <- OmopCate:::collectTable(cateData@outcomes)
+		events <- character()
+		testthat::local_mocked_bindings(
+			logCateEvent = function(level, event, fields) {
+				events <<- c(events, event)
+			},
+			.package = "OmopCate"
+		)
+		configureTLearnerForPrediction(
+			learner = learner,
+			comparatorPredictRisk = function(data, population) c(0.2, 0.3),
+			targetPredictRisk = function(data, population) {
+				rlang::abort("simulated target prediction failure")
+			}
+		)
+		privateState <- learner$.__enclos_env__$private
+		fittedState <- list(
+			targetOutcomeModel = privateState$targetOutcomeModel,
+			comparatorOutcomeModel = privateState$comparatorOutcomeModel,
+			targetPlpModel = privateState$targetPlpModel,
+			comparatorPlpModel = privateState$comparatorPlpModel
+		)
+
+		testthat::expect_error(
+			object = learner$predict(
+				data = cateData,
+				population = predictionPopulation
+			),
+			regexp = "simulated target prediction failure"
+		)
+
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData@population),
+			expected = originalPopulation
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData$covariates),
+			expected = originalCovariates
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData$covariateRef),
+			expected = originalCovariateRef
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData$analysisRef),
+			expected = originalAnalysisRef
+		)
+		testthat::expect_identical(
+			object = OmopCate:::collectTable(cateData@outcomes),
+			expected = originalOutcomes
+		)
+		testthat::expect_identical(
+			object = predictionPopulation,
+			expected = data.frame(rowId = c(4, 1), unused = c("a", "b"))
+		)
+		testthat::expect_identical(
+			object = list(
+				targetOutcomeModel = privateState$targetOutcomeModel,
+				comparatorOutcomeModel = privateState$comparatorOutcomeModel,
+				targetPlpModel = privateState$targetPlpModel,
+				comparatorPlpModel = privateState$comparatorPlpModel
+			),
+			expected = fittedState
+		)
+		testthat::expect_true(object = all(c(
+			"t_learner.predict.started",
+			"t_learner.predict.failed"
+		) %in% events))
+		testthat::expect_false(
+			object = "t_learner.predict.completed" %in% events
+		)
+
+		comparatorFailureLearner <- createCateLearner(cateSettings = settings)
+		targetCallCount <- 0L
+		configureTLearnerForPrediction(
+			learner = comparatorFailureLearner,
+			comparatorPredictRisk = function(data, population) {
+				rlang::abort("simulated comparator prediction failure")
+			},
+			targetPredictRisk = function(data, population) {
+				targetCallCount <<- targetCallCount + 1L
+				c(0.1, 0.2)
+			}
+		)
+		testthat::expect_error(
+			object = comparatorFailureLearner$predict(
+				data = cateData,
+				population = predictionPopulation
+			),
+			regexp = "simulated comparator prediction failure"
+		)
+		testthat::expect_identical(object = targetCallCount, expected = 0L)
 	}
 )

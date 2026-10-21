@@ -304,6 +304,67 @@ TLearner <- R6::R6Class(
 				}
 			)
 		},
+		predict = function(data, population) {
+			startTime <- proc.time()[["elapsed"]]
+			logSLearnerEvent(
+				level = "info",
+				event = "t_learner.predict.started",
+				fields = list(learner_type = "T")
+			)
+			tryCatch(
+				expr = {
+					validateFittedState(isFitted = self$isFitted())
+					validateCateData(data = data, purpose = "prediction")
+					validatePlpPredictionPopulation(
+						data = data,
+						population = population
+					)
+					mu0 <- private$comparatorOutcomeModel$predictRisk(
+						data = data,
+						population = population
+					)
+					mu1 <- private$targetOutcomeModel$predictRisk(
+						data = data,
+						population = population
+					)
+					validateProbabilities(
+						rowIds = population$rowId,
+						mu0 = mu0,
+						mu1 = mu1
+					)
+					cate <- mu0 - mu1
+					if (anyNA(cate) || !all(is.finite(cate)) ||
+						any(cate < -1 | cate > 1)) {
+						rlang::abort("cate must contain finite values in [-1, 1].")
+					}
+					result <- data.frame(
+						rowId = population$rowId,
+						mu0 = mu0,
+						mu1 = mu1,
+						cate = cate,
+						stringsAsFactors = FALSE
+					)
+					logSLearnerEvent(
+						level = "info",
+						event = "t_learner.predict.completed",
+						fields = list(
+							learner_type = "T",
+							row_count = nrow(result),
+							elapsed_seconds = proc.time()[["elapsed"]] - startTime
+						)
+					)
+					result
+				},
+				error = function(error) {
+					logSLearnerEvent(
+						level = "error",
+						event = "t_learner.predict.failed",
+						fields = list(learner_type = "T")
+					)
+					stop(error)
+				}
+			)
+		},
 		getModel = function() {
 			validateFittedState(isFitted = self$isFitted())
 			list(
@@ -388,7 +449,8 @@ newConfiguredLearner <- function(learnerClass, cateSettings) {
 #'   probabilities before calculating CATE. T-learners fit separate target and
 #'   comparator models. After a successful T-learner fit, `getModel()` returns a
 #'   named list containing the raw target and comparator PLP models. T-learner
-#'   prediction remains unavailable.
+#'   prediction evaluates every requested row with both models and returns
+#'   comparator risk, target-treatment risk, and CATE.
 #' @examples
 #' model <- structure(
 #'   .Data = list(param = list(), settings = list(modelType = "binary")),

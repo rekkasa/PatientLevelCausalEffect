@@ -21,7 +21,8 @@ Cyclops logistic models, counterfactual logits are converted to
 probabilities before calculating CATE. T-learners fit separate target and
 comparator models. After a successful T-learner fit, \code{getModel()} returns a
 named list containing the raw target and comparator PLP models. T-learner
-prediction remains unavailable.
+prediction evaluates every requested row with both models and returns
+comparator risk, target-treatment risk, and CATE.
 }
 \examples{
 model <- structure(
