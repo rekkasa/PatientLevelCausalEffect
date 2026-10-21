@@ -64,8 +64,9 @@ tLearnerSettings <- OmopCate::createTLearnerSettings(
 tLearner <- OmopCate::createCateLearner(cateSettings = tLearnerSettings)
 ```
 
-`tLearner` is configured but unfitted. The public fitting and prediction
-interface is not yet available.
+`tLearner` is configured but unfitted. After `fit()` completes successfully,
+`getModel()` returns a named list containing its raw target and comparator PLP
+models. T-learner prediction remains unavailable.
 
 ## Configuration
 

@@ -18,8 +18,10 @@ Create an unfitted configured CATE learner
 \details{
 S-learners support fitting and counterfactual prediction. For binary
 Cyclops logistic models, counterfactual logits are converted to
-probabilities before calculating CATE. T-learner fitting and prediction
-remain unavailable.
+probabilities before calculating CATE. T-learners fit separate target and
+comparator models. After a successful T-learner fit, \code{getModel()} returns a
+named list containing the raw target and comparator PLP models. T-learner
+prediction remains unavailable.
 }
 \examples{
 model <- structure(

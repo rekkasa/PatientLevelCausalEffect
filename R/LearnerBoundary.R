@@ -304,6 +304,13 @@ TLearner <- R6::R6Class(
 				}
 			)
 		},
+		getModel = function() {
+			validateFittedState(isFitted = self$isFitted())
+			list(
+				target = private$targetPlpModel,
+				comparator = private$comparatorPlpModel
+			)
+		},
 		isFitted = function() {
 			!is.null(private$targetOutcomeModel) &&
 				!is.null(private$comparatorOutcomeModel) &&
@@ -379,7 +386,9 @@ newConfiguredLearner <- function(learnerClass, cateSettings) {
 #' @details S-learners support fitting and counterfactual prediction. For binary
 #'   Cyclops logistic models, counterfactual logits are converted to
 #'   probabilities before calculating CATE. T-learners fit separate target and
-#'   comparator models. T-learner prediction remains unavailable.
+#'   comparator models. After a successful T-learner fit, `getModel()` returns a
+#'   named list containing the raw target and comparator PLP models. T-learner
+#'   prediction remains unavailable.
 #' @examples
 #' model <- structure(
 #'   .Data = list(param = list(), settings = list(modelType = "binary")),

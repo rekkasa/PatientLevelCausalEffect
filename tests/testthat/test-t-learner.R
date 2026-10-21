@@ -135,9 +135,14 @@ testthat::test_that(
 		learner <- createCateLearner(cateSettings = settings)
 		testthat::expect_false(object = learner$isFitted())
 		fitCalls <- list()
+		fittedModels <- list()
 		savedPaths <- character()
 		containsTreatment <- logical()
 		events <- character()
+		testthat::expect_error(
+			object = learner$getModel(),
+			regexp = "Call fit"
+		)
 		testthat::local_mocked_bindings(
 			logCateEvent = function(level, event, fields) {
 				events <<- c(events, event)
@@ -169,7 +174,12 @@ testthat::test_that(
 					hyperparameterSettings = hyperparameterSettings,
 					analysisPath = analysisPath
 				)
-				structure(list(id = length(fitCalls)), class = "plpModel")
+				fittedModel <- structure(
+					list(id = length(fitCalls)),
+					class = "plpModel"
+				)
+				fittedModels[[length(fittedModels) + 1L]] <<- fittedModel
+				fittedModel
 			},
 			savePlpModel = function(plpModel, dirPath) {
 				savedPaths <<- c(savedPaths, dirPath)
@@ -190,6 +200,13 @@ testthat::test_that(
 		testthat::expect_false(object = result$visible)
 		testthat::expect_identical(object = result$value, expected = learner)
 		testthat::expect_true(object = learner$isFitted())
+		testthat::expect_identical(
+			object = learner$getModel(),
+			expected = list(
+				target = fittedModels[[1]],
+				comparator = fittedModels[[2]]
+			)
+		)
 		testthat::expect_identical(
 			object = fitCalls[[1]]$population$rowId,
 			expected = c(1, 2)
@@ -620,6 +637,7 @@ testthat::test_that(
 		firstComparatorOutcomeModel <- privateState$comparatorOutcomeModel
 		firstTargetModel <- privateState$targetPlpModel
 		firstComparatorModel <- privateState$comparatorPlpModel
+		firstModels <- learner$getModel()
 		testthat::expect_error(
 			object = learner$fit(
 				data = cateData,
@@ -643,6 +661,10 @@ testthat::test_that(
 		testthat::expect_identical(
 			object = privateState$comparatorPlpModel,
 			expected = firstComparatorModel
+		)
+		testthat::expect_identical(
+			object = learner$getModel(),
+			expected = firstModels
 		)
 	}
 )

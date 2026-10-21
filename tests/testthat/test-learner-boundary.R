@@ -54,6 +54,7 @@ testthat::test_that(
 		learner <- createCateLearner(cateSettings = settings)
 		testthat::expect_s3_class(object = learner, class = "TLearner")
 		testthat::expect_s3_class(object = learner, class = "MetaLearner")
+		testthat::expect_true(object = "getModel" %in% names(learner))
 		testthat::expect_error(
 			object = createCateLearner(cateSettings = list(outcomeId = 30L)),
 			regexp = "cateSettings must inherit"
