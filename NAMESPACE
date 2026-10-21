@@ -5,6 +5,7 @@ export(createCateStudySettings)
 export(createSLearnerSettings)
 export(createTLearnerSettings)
 export(getDbCateData)
+export(toSparseMatrix)
 importClassesFrom(FeatureExtraction,CovariateData)
 importFrom(methods,
   new,

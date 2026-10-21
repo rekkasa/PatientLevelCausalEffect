@@ -91,13 +91,14 @@ copyCateData <- function(data) {
 	copiedData
 }
 
-checkIdColumn <- function(values, columnName, tableName) {
+checkIdColumn <- function(values, columnName, tableName, allowEmpty = FALSE) {
 	valid <- tryCatch(
 		expr = {
 			validateRowIds(
 				rowIds = values,
 				argumentName = stringr::str_c(tableName, "$", columnName),
-				requireUnique = FALSE
+				requireUnique = FALSE,
+				allowEmpty = allowEmpty
 			)
 			TRUE
 		},
@@ -202,12 +203,14 @@ checkCateDataContract <- function(
 	checkIdColumn(
 		values = covariatesData$rowId,
 		columnName = "rowId",
-		tableName = "covariates"
+		tableName = "covariates",
+		allowEmpty = TRUE
 	)
 	checkIdColumn(
 		values = covariatesData$covariateId,
 		columnName = "covariateId",
-		tableName = "covariates"
+		tableName = "covariates",
+		allowEmpty = TRUE
 	)
 	covariateRows <- covariatesData$rowId
 	if (any(!covariateRows %in% populationIds)) {

@@ -15,6 +15,7 @@ Imports:
     DatabaseConnector,
     dplyr,
     FeatureExtraction,
+    Matrix,
     PatientLevelPrediction,
     ParallelLogger,
     purrr,

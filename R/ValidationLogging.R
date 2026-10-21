@@ -1,11 +1,13 @@
 validateRowIds <- function(
 	rowIds,
 	argumentName,
-	requireUnique = TRUE
+	requireUnique = TRUE,
+	allowEmpty = FALSE
 ) {
 	valid <- is.numeric(rowIds) &&
 		is.null(dim(rowIds)) && is.null(attributes(rowIds)) &&
-		!inherits(x = rowIds, what = "integer64") && length(rowIds) > 0L &&
+		!inherits(x = rowIds, what = "integer64") &&
+		(allowEmpty || length(rowIds) > 0L) &&
 		!anyNA(rowIds) && all(is.finite(rowIds)) &&
 		all(rowIds == floor(rowIds))
 	if (valid && requireUnique) {
