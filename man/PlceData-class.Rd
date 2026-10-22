@@ -19,5 +19,5 @@ covariate row IDs reference the population row IDs.
 
 \item{\code{outcomes}}{Outcome events retained for later outcome selection.}
 
-\item{\code{studySettings}}{A \code{CateStudySettings} object.}
+\item{\code{studySettings}}{A \code{PlceStudySettings} object.}
 }}

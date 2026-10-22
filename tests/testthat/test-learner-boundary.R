@@ -15,8 +15,8 @@ testthat::test_that(
 			outcomeId = 30L,
 			outcomeModelSettings = makeBoundaryModelSettings()
 		)
-		learner <- createCateLearner(cateSettings = settings)
-		secondLearner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
+		secondLearner <- createPlceLearner(plceSettings = settings)
 		summary <- list(
 			class = class(learner),
 			outcomeId = learner$getSettings()$outcomeId,
@@ -50,14 +50,14 @@ testthat::test_that(
 		settings <- createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = model)
 		settings$outcomeModelSettings$lambda <- NULL
 		testthat::expect_error(
-			object = createCateLearner(cateSettings = settings),
+			object = createPlceLearner(plceSettings = settings),
 			regexp = "outcomeModelSettings is missing required fields"
 		)
 		settings <- createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = model)
 		settings$interactionCovariateIds <- NULL
 		testthat::expect_error(
-			object = createCateLearner(cateSettings = settings),
-			regexp = "cateSettings must contain all required fields"
+			object = createPlceLearner(plceSettings = settings),
+			regexp = "plceSettings must contain all required fields"
 		)
 		settings <- createTLearnerSettings(
 			outcomeId = 30L, targetOutcomeModelSettings = model,
@@ -65,7 +65,7 @@ testthat::test_that(
 		)
 		settings$comparatorOutcomeModelSettings$outcomeType <- "continuous"
 		testthat::expect_error(
-			object = createCateLearner(cateSettings = settings),
+			object = createPlceLearner(plceSettings = settings),
 			regexp = "comparatorOutcomeModelSettings must specify a binary outcome model"
 		)
 	}
@@ -79,23 +79,23 @@ testthat::test_that(
 			targetOutcomeModelSettings = makeBoundaryModelSettings(),
 			comparatorOutcomeModelSettings = makeBoundaryModelSettings()
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		testthat::expect_s3_class(object = learner, class = "TLearner")
 		testthat::expect_s3_class(object = learner, class = "MetaLearner")
 		testthat::expect_true(object = "getModel" %in% names(learner))
 		testthat::expect_error(
-			object = createCateLearner(cateSettings = list(outcomeId = 30L)),
-			regexp = "cateSettings must inherit"
+			object = createPlceLearner(plceSettings = list(outcomeId = 30L)),
+			regexp = "plceSettings must inherit"
 		)
 		dualClassed <- settings
 		class(dualClassed) <- c("SLearnerSettings", "TLearnerSettings")
 		testthat::expect_error(
-			object = createCateLearner(cateSettings = dualClassed),
-			regexp = "cateSettings"
+			object = createPlceLearner(plceSettings = dualClassed),
+			regexp = "plceSettings"
 		)
 		settings$outcomeId <- 1.5
 		testthat::expect_error(
-			object = createCateLearner(cateSettings = settings),
+			object = createPlceLearner(plceSettings = settings),
 			regexp = "outcomeId"
 		)
 		settings <- createSLearnerSettings(
@@ -104,7 +104,7 @@ testthat::test_that(
 		)
 		settings$outcomeModelSettings <- list()
 		testthat::expect_error(
-			object = createCateLearner(cateSettings = settings),
+			object = createPlceLearner(plceSettings = settings),
 			regexp = "outcomeModelSettings must be a supported OutcomeModelSettings"
 		)
 	}

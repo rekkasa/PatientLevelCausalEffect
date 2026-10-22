@@ -48,7 +48,7 @@ makeOutcomeModelData <- function(covariateIds = c(101, 102)) {
 		covariateData = covariateData,
 		population = population,
 		outcomes = outcomes,
-		studySettings = createCateStudySettings(
+		studySettings = createPlceStudySettings(
 			targetId = 10L,
 			comparatorId = 20L,
 			outcomeIds = 30L,
@@ -125,11 +125,11 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel fits PLP data without mutating caller inputs",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		population <- makeOutcomeModelPopulation()
 		originalPopulation <- population
-		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
 		fitArguments <- NULL
 		saveArguments <- NULL
 		splitPopulation <- NULL
@@ -176,7 +176,7 @@ testthat::test_that(
 			)
 		)
 		result <- model$fit(
-			data = cateData,
+			data = plceData,
 			population = population,
 			outputDirectory = outputDirectory
 		)
@@ -223,7 +223,7 @@ testthat::test_that(
 		)
 		testthat::expect_identical(object = population, expected = originalPopulation)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
 			expected = originalCovariates
 		)
 	}
@@ -232,8 +232,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel accepts selected one-arm T-learner populations",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		population <- makeOutcomeModelPopulation()
 		population <- population[population$treatment == 1L, ]
 		testthat::local_mocked_bindings(
@@ -264,7 +264,7 @@ testthat::test_that(
 		)
 		testthat::expect_s3_class(
 			object = model$fit(
-				data = cateData,
+				data = plceData,
 				population = population,
 				outputDirectory = outputDirectory
 			),
@@ -276,8 +276,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel forwards explicit settings to an empty directory",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		population <- makeOutcomeModelPopulation()
 		explicitHyperParameters <- structure(
 			list(search = "custom"),
@@ -315,7 +315,7 @@ testthat::test_that(
 		)
 		testthat::expect_s3_class(
 			object = model$fit(
-				data = cateData,
+				data = plceData,
 				population = population,
 				outputDirectory = outputDirectory
 			),
@@ -331,8 +331,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel validates fitting inputs and output directories",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		population <- makeOutcomeModelPopulation()
 		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
@@ -342,7 +342,7 @@ testthat::test_that(
 		missingColumn <- population[, setdiff(names(population), "timeAtRisk")]
 		testthat::expect_error(
 			object = model$fit(
-				data = cateData,
+				data = plceData,
 				population = missingColumn,
 				outputDirectory = tempfile(pattern = "plp-outcome-model-")
 			),
@@ -352,7 +352,7 @@ testthat::test_that(
 		unmatchedRows$rowId[1] <- 99
 		testthat::expect_error(
 			object = model$fit(
-				data = cateData,
+				data = plceData,
 				population = unmatchedRows,
 				outputDirectory = tempfile(pattern = "plp-outcome-model-")
 			),
@@ -372,7 +372,7 @@ testthat::test_that(
 		)
 		testthat::expect_error(
 			object = model$fit(
-				data = cateData,
+				data = plceData,
 				population = population,
 				outputDirectory = populatedDirectory
 			),
@@ -385,8 +385,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel prediction preserves row order and retained horizon",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		trainingPopulation <- makeOutcomeModelPopulation()
 		predictArguments <- NULL
 		testthat::local_mocked_bindings(
@@ -423,14 +423,14 @@ testthat::test_that(
 			)
 		)
 		model$fit(
-			data = cateData,
+			data = plceData,
 			population = trainingPopulation,
 			outputDirectory = outputDirectory
 		)
 		predictionPopulation <- data.frame(rowId = c(1, 3))
 		testthat::expect_identical(
 			object = model$predict(
-				data = cateData,
+				data = plceData,
 				population = predictionPopulation
 			),
 			expected = c(0.2, 0.8)
@@ -449,8 +449,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel rejects invalid predictions and feature schemas",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		trainingPopulation <- makeOutcomeModelPopulation()
 		predictions <- data.frame(rowId = c(1, 3), value = c(0.2, 0.8))
 		testthat::local_mocked_bindings(
@@ -482,13 +482,13 @@ testthat::test_that(
 		)
 		testthat::expect_error(
 			object = model$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = 1)
 			),
 			regexp = "Call fit"
 		)
 		model$fit(
-			data = cateData,
+			data = plceData,
 			population = trainingPopulation,
 			outputDirectory = outputDirectory
 		)
@@ -504,14 +504,14 @@ testthat::test_that(
 		for (values in list(c(-0.2, 0.8), c(0.2, 1.2))) {
 			predictions <- data.frame(rowId = c(1, 3), value = values)
 			testthat::expect_error(
-				object = model$predict(data = cateData, population = data.frame(rowId = c(1, 3))),
+				object = model$predict(data = plceData, population = data.frame(rowId = c(1, 3))),
 				regexp = "probabilit|\\[0, 1\\]"
 			)
 		}
 		predictions <- data.frame(rowId = c(1, 3), value = c(0.2, Inf))
 		testthat::expect_error(
 			object = model$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(1, 3))
 			),
 			regexp = "finite numeric"
@@ -519,7 +519,7 @@ testthat::test_that(
 		predictions <- data.frame(rowId = c(1, 1), value = c(0.2, 0.8))
 		testthat::expect_error(
 			object = model$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(1, 3))
 			),
 			regexp = "predictions\\$rowId"
@@ -527,7 +527,7 @@ testthat::test_that(
 		predictions <- data.frame(rowId = 1, value = 0.2)
 		testthat::expect_error(
 			object = model$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(1, 3))
 			),
 			regexp = "one result"
@@ -538,8 +538,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel preserves fitted state after a failed refit",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		population <- makeOutcomeModelPopulation()
 		fitCount <- 0L
 		testthat::local_mocked_bindings(
@@ -580,13 +580,13 @@ testthat::test_that(
 			)
 		)
 		model$fit(
-			data = cateData,
+			data = plceData,
 			population = population,
 			outputDirectory = firstDirectory
 		)
 		testthat::expect_error(
 			object = model$fit(
-				data = cateData,
+				data = plceData,
 				population = population,
 				outputDirectory = secondDirectory
 			),
@@ -595,19 +595,19 @@ testthat::test_that(
 		testthat::expect_true(object = model$isFitted())
 		testthat::expect_identical(
 			object = model$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(1, 3))
 			),
 			expected = c(0.1, 0.1)
 		)
 		model$fit(
-			data = cateData,
+			data = plceData,
 			population = population,
 			outputDirectory = thirdDirectory
 		)
 		testthat::expect_identical(
 			object = model$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(1, 3))
 			),
 			expected = c(0.3, 0.3)
@@ -618,12 +618,12 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel logs fitting and prediction lifecycle events",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		population <- makeOutcomeModelPopulation()
 		events <- character()
 		testthat::local_mocked_bindings(
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
 			.package = "PatientLevelCausalEffect"
@@ -658,17 +658,17 @@ testthat::test_that(
 			)
 		)
 		model$fit(
-			data = cateData,
+			data = plceData,
 			population = population,
 			outputDirectory = outputDirectory
 		)
 		model$predict(
-			data = cateData,
+			data = plceData,
 			population = data.frame(rowId = c(1, 3))
 		)
 		testthat::expect_error(
 			object = model$fit(
-				data = cateData,
+				data = plceData,
 				population = population[, setdiff(names(population), "timeAtRisk")],
 				outputDirectory = outputDirectory
 			),
@@ -681,7 +681,7 @@ testthat::test_that(
 		)
 		testthat::expect_error(
 			object = unfittedModel$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(1, 3))
 			),
 			regexp = "Call fit"
@@ -705,14 +705,14 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel preserves real PLP Cyclops logistic probabilities and row order",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
-		covariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
+		covariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
 		covariateValues <- c(-2, -1, 1, 2)
 		selectedCovariate <- covariates$covariateId == 101
 		covariates$covariateValue[selectedCovariate] <-
 			covariateValues[covariates$rowId[selectedCovariate]]
-		cateData[["covariates"]] <- covariates
+		plceData[["covariates"]] <- covariates
 		population <- makeOutcomeModelPopulation()
 		modelSettings <- makeOutcomeModelSettings()
 		modelSettings$settings$cyclopsModelType <- "logistic"
@@ -742,14 +742,14 @@ testthat::test_that(
 		)
 		outputDirectory <- tempfile(pattern = "plp-logistic-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		model$fit(data = cateData, population = population, outputDirectory = outputDirectory)
+		model$fit(data = plceData, population = population, outputDirectory = outputDirectory)
 		predictionPopulation <- data.frame(rowId = c(4, 3, 2, 1))
 		testthat::expect_equal(
-			object = model$predict(data = cateData, population = predictionPopulation),
+			object = model$predict(data = plceData, population = predictionPopulation),
 			expected = stats::plogis(q = 0.8 * rev(covariateValues) - 0.4)
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
 			expected = covariates
 		)
 	}
@@ -758,8 +758,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel preserves all fitted state when saving fails",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		changedData <- makeOutcomeModelData(covariateIds = c(101, 999))
 		withr::defer(expr = Andromeda::close(changedData))
 		changedData@studySettings$riskWindowEnd <- 20L
@@ -793,12 +793,12 @@ testthat::test_that(
 		directories <- vapply(seq_len(3), function(index) tempfile(pattern = "plp-save-"), "")
 		withr::defer(expr = unlink(directories, recursive = TRUE))
 		testthat::expect_error(
-			object = model$fit(data = cateData, population = population, outputDirectory = directories[1]),
+			object = model$fit(data = plceData, population = population, outputDirectory = directories[1]),
 			regexp = "PLP saving failed"
 		)
 		testthat::expect_false(object = model$isFitted())
 		failSave <- FALSE
-		model$fit(data = cateData, population = population, outputDirectory = directories[2])
+		model$fit(data = plceData, population = population, outputDirectory = directories[2])
 		failSave <- TRUE
 		testthat::expect_error(
 			object = model$fit(data = changedData, population = population, outputDirectory = directories[3]),
@@ -806,7 +806,7 @@ testthat::test_that(
 		)
 		testthat::expect_true(object = model$isFitted())
 		testthat::expect_identical(
-			object = model$predict(data = cateData, population = data.frame(rowId = c(1, 3))),
+			object = model$predict(data = plceData, population = data.frame(rowId = c(1, 3))),
 			expected = c(0.2, 0.2)
 		)
 	}
@@ -815,11 +815,11 @@ testthat::test_that(
 testthat::test_that(
 	desc = "PlpOutcomeModel keeps logging failures out of PLP operations",
 	code = {
-		cateData <- makeOutcomeModelData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeOutcomeModelData()
+		withr::defer(expr = Andromeda::close(plceData))
 		population <- makeOutcomeModelPopulation()
 		testthat::local_mocked_bindings(
-			logCateEvent = function(...) rlang::abort("logger failed"),
+			logPlceEvent = function(...) rlang::abort("logger failed"),
 			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
@@ -850,7 +850,7 @@ testthat::test_that(
 		)
 		testthat::expect_s3_class(
 			object = model$fit(
-				data = cateData,
+				data = plceData,
 				population = population,
 				outputDirectory = outputDirectory
 			),

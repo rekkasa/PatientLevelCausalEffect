@@ -63,6 +63,6 @@ validateOutcomeModelPredictions <- function(predictions, rowIds, outcomeType) {
 }
 
 logOutcomeModelEvent <- function(level, event, fields) {
-	try(expr = logCateEvent(level = level, event = event, fields = fields), silent = TRUE)
+	try(expr = logPlceEvent(level = level, event = event, fields = fields), silent = TRUE)
 	invisible(NULL)
 }

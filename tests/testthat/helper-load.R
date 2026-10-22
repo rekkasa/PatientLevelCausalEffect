@@ -1,5 +1,5 @@
 makeStudySettings <- function() {
-	createCateStudySettings(
+	createPlceStudySettings(
 		targetId = 10,
 		comparatorId = 20,
 		outcomeIds = c(30, 40)

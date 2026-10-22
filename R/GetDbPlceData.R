@@ -3,7 +3,7 @@ validateExtractionArgs <- function(
 	cdmDatabaseSchema,
 	cohortDatabaseSchema,
 	cohortTable,
-	cateStudySettings,
+	plceStudySettings,
 	covariateSettings,
 	outcomeDatabaseSchema,
 	outcomeTable,
@@ -28,8 +28,8 @@ validateExtractionArgs <- function(
 			value = tempEmulationSchema
 		)
 	}
-	if (!inherits(x = cateStudySettings, what = "CateStudySettings")) {
-		rlang::abort("cateStudySettings must inherit from CateStudySettings.")
+	if (!inherits(x = plceStudySettings, what = "PlceStudySettings")) {
+		rlang::abort("plceStudySettings must inherit from PlceStudySettings.")
 	}
 	if (!inherits(x = covariateSettings, what = "covariateSettings")) {
 		rlang::abort(
@@ -50,7 +50,7 @@ validateExtractionArgs <- function(
 	invisible(TRUE)
 }
 
-renderCateSql <- function(
+renderPlceSql <- function(
 	fileName,
 	connection,
 	parameters,
@@ -86,7 +86,7 @@ renderCateSql <- function(
 	)
 }
 
-extractCatePopulation <- function(
+extractPlcePopulation <- function(
 	connection,
 	sourceDetails,
 	studySettings,
@@ -101,8 +101,8 @@ extractCatePopulation <- function(
 		washout_period = studySettings$washoutPeriod,
 		first_exposure_only = as.integer(studySettings$firstExposureOnly)
 	)
-	sql <- renderCateSql(
-		fileName = "CreateCatePopulation.sql",
+	sql <- renderPlceSql(
+		fileName = "CreatePlcePopulation.sql",
 		connection = connection,
 		parameters = parameters,
 		tempEmulationSchema = tempEmulationSchema
@@ -122,7 +122,7 @@ extractCatePopulation <- function(
 	population
 }
 
-extractCateOutcomes <- function(
+extractPlceOutcomes <- function(
 	connection,
 	sourceDetails,
 	populationTable,
@@ -136,8 +136,8 @@ extractCateOutcomes <- function(
 		outcome_ids = studySettings$outcomeIds,
 		prior_outcome_lookback = studySettings$priorOutcomeLookback
 	)
-	sql <- renderCateSql(
-		fileName = "GetCateOutcomes.sql",
+	sql <- renderPlceSql(
+		fileName = "GetPlceOutcomes.sql",
 		connection = connection,
 		parameters = parameters,
 		tempEmulationSchema = tempEmulationSchema
@@ -176,13 +176,13 @@ dropSourceTable <- function(connection, tableName) {
 	)
 }
 
-#' Extract OMOP CATE data into a local `PlceData` object
+#' Extract OMOP PLCE data into a local `PlceData` object
 #'
 #' @param connectionDetails DatabaseConnector connection details.
 #' @param cdmDatabaseSchema OMOP CDM schema.
 #' @param cohortDatabaseSchema Schema containing treatment cohorts.
 #' @param cohortTable Treatment cohort table.
-#' @param cateStudySettings A `CateStudySettings` object.
+#' @param plceStudySettings A `PlceStudySettings` object.
 #' @param covariateSettings FeatureExtraction covariate settings.
 #' @param outcomeDatabaseSchema Schema containing outcome cohorts.
 #' @param outcomeTable Outcome cohort table.
@@ -195,22 +195,22 @@ dropSourceTable <- function(connection, tableName) {
 #' This extraction interface is experimental and may change before release.
 #' @examples
 #' \dontrun{
-#' getDbCateData(
+#' getDbPlceData(
 #'   connectionDetails = connectionDetails,
 #'   cdmDatabaseSchema = "cdm",
 #'   cohortDatabaseSchema = "results",
 #'   cohortTable = "cohort",
-#'   cateStudySettings = studySettings,
+#'   plceStudySettings = studySettings,
 #'   covariateSettings = covariateSettings
 #' )
 #' }
 #' @export
-getDbCateData <- function(
+getDbPlceData <- function(
 	connectionDetails,
 	cdmDatabaseSchema,
 	cohortDatabaseSchema,
 	cohortTable,
-	cateStudySettings,
+	plceStudySettings,
 	covariateSettings,
 	outcomeDatabaseSchema = cohortDatabaseSchema,
 	outcomeTable = cohortTable,
@@ -221,7 +221,7 @@ getDbCateData <- function(
 		cdmDatabaseSchema = cdmDatabaseSchema,
 		cohortDatabaseSchema = cohortDatabaseSchema,
 		cohortTable = cohortTable,
-		cateStudySettings = cateStudySettings,
+		plceStudySettings = plceStudySettings,
 		covariateSettings = covariateSettings,
 		outcomeDatabaseSchema = outcomeDatabaseSchema,
 		outcomeTable = outcomeTable,
@@ -255,11 +255,11 @@ getDbCateData <- function(
 			)
 		}
 	})
-	withCateEvent(
+	withPlceEvent(
 		event = "extraction",
 		fields = list(
 			stage = "database",
-			outcome_count = length(cateStudySettings$outcomeIds)
+			outcome_count = length(plceStudySettings$outcomeIds)
 		),
 		code = {
 			connection <- DatabaseConnector::connect(
@@ -272,10 +272,10 @@ getDbCateData <- function(
 				outcomeDatabaseSchema = outcomeDatabaseSchema,
 				outcomeTable = outcomeTable
 			)
-			population <- extractCatePopulation(
+			population <- extractPlcePopulation(
 				connection = connection,
 				sourceDetails = sourceDetails,
-				studySettings = cateStudySettings,
+				studySettings = plceStudySettings,
 				tempEmulationSchema = tempEmulationSchema
 			)
 			sourcePopulation <- population
@@ -287,11 +287,11 @@ getDbCateData <- function(
 				tempEmulationSchema = tempEmulationSchema
 			)
 			tempTableCreated <- TRUE
-			outcomes <- extractCateOutcomes(
+			outcomes <- extractPlceOutcomes(
 				connection = connection,
 				sourceDetails = sourceDetails,
 				populationTable = populationTable,
-				studySettings = cateStudySettings,
+				studySettings = plceStudySettings,
 				tempEmulationSchema = tempEmulationSchema
 			)
 			covariateData <- FeatureExtraction::getDbCovariateData(
@@ -308,15 +308,15 @@ getDbCateData <- function(
 			covariateData$outcomes <- outcomes
 			populationStore <- covariateData$population
 			outcomesStore <- covariateData$outcomes
-			cateData <- newPlceData(
+			plceData <- newPlceData(
 				covariateData = covariateData,
 				population = populationStore,
 				outcomes = outcomesStore,
-				studySettings = cateStudySettings
+				studySettings = plceStudySettings
 			)
-			validatePlceData(data = cateData, purpose = "prediction")
+			validatePlceData(data = plceData, purpose = "prediction")
 			ownershipTransferred <- TRUE
-			cateData
+			plceData
 		}
 	)
 }

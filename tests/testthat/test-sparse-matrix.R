@@ -37,10 +37,10 @@ makeSparseMatrixData <- function() {
 testthat::test_that(
 	desc = "toSparseMatrix uses the complete ordered covariate schema",
 	code = {
-		cateData <- makeSparseMatrixData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeSparseMatrixData()
+		withr::defer(expr = Andromeda::close(plceData))
 
-		result <- toSparseMatrix(data = cateData)
+		result <- toSparseMatrix(data = plceData)
 
 		testthat::expect_s4_class(object = result$dataMatrix, class = "dgCMatrix")
 		testthat::expect_identical(
@@ -72,14 +72,14 @@ testthat::test_that(
 testthat::test_that(
 	desc = "toSparseMatrix preserves supplied population order",
 	code = {
-		cateData <- makeSparseMatrixData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeSparseMatrixData()
+		withr::defer(expr = Andromeda::close(plceData))
 		population <- data.frame(
 			rowId = c(3, 1),
 			outcomeCount = c(0L, 1L)
 		)
 
-		result <- toSparseMatrix(data = cateData, population = population)
+		result <- toSparseMatrix(data = plceData, population = population)
 
 		testthat::expect_identical(object = result$population, expected = population)
 		testthat::expect_equal(
@@ -96,29 +96,29 @@ testthat::test_that(
 testthat::test_that(
 	desc = "toSparseMatrix supports covariate-free data",
 	code = {
-		cateData <- makeSparseMatrixData()
-		withr::defer(expr = Andromeda::close(cateData))
-		covariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
-		cateData$covariates <- covariates[0, , drop = FALSE]
+		plceData <- makeSparseMatrixData()
+		withr::defer(expr = Andromeda::close(plceData))
+		covariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
+		plceData$covariates <- covariates[0, , drop = FALSE]
 
-		result <- toSparseMatrix(data = cateData)
+		result <- toSparseMatrix(data = plceData)
 
 		testthat::expect_equal(object = dim(result$dataMatrix), expected = c(3L, 3L))
 		testthat::expect_equal(
 			object = as.matrix(result$dataMatrix),
 			expected = matrix(data = 0, nrow = 3L, ncol = 3L)
 		)
-		covariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
-		cateData$covariateRef <- covariateRef[0, , drop = FALSE]
-		result <- toSparseMatrix(data = cateData)
+		covariateRef <- PatientLevelCausalEffect:::collectTable(plceData$covariateRef)
+		plceData$covariateRef <- covariateRef[0, , drop = FALSE]
+		result <- toSparseMatrix(data = plceData)
 		testthat::expect_equal(object = dim(result$dataMatrix), expected = c(3L, 0L))
 		testthat::expect_equal(object = nrow(result$covariateMap), expected = 0L)
 		testthat::expect_equal(object = nrow(result$covariateRef), expected = 0L)
 		invalidCovariates <- covariates[0, , drop = FALSE]
 		invalidCovariates$rowId <- character()
-		cateData$covariates <- invalidCovariates
+		plceData$covariates <- invalidCovariates
 		testthat::expect_error(
-			object = toSparseMatrix(data = cateData),
+			object = toSparseMatrix(data = plceData),
 			regexp = "covariates\\$rowId must contain"
 		)
 	}
@@ -127,31 +127,31 @@ testthat::test_that(
 testthat::test_that(
 	desc = "toSparseMatrix validates selected rows and covariate values",
 	code = {
-		cateData <- makeSparseMatrixData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeSparseMatrixData()
+		withr::defer(expr = Andromeda::close(plceData))
 		testthat::expect_error(
-			object = toSparseMatrix(data = cateData, population = data.frame(id = 1)),
+			object = toSparseMatrix(data = plceData, population = data.frame(id = 1)),
 			regexp = "population must be a data.frame containing rowId"
 		)
 		testthat::expect_error(
 			object = toSparseMatrix(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(1, 1))
 			),
 			regexp = "population\\$rowId must be nonempty finite, unique"
 		)
 		testthat::expect_error(
 			object = toSparseMatrix(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = 99)
 			),
 			regexp = "population\\$rowId must reference rows in data"
 		)
-		covariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
+		covariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
 		covariates$covariateValue[1] <- NA_real_
-		cateData$covariates <- covariates
+		plceData$covariates <- covariates
 		testthat::expect_error(
-			object = toSparseMatrix(data = cateData),
+			object = toSparseMatrix(data = plceData),
 			regexp = "covariates\\$covariateValue must contain finite numeric values"
 		)
 	}
@@ -160,15 +160,15 @@ testthat::test_that(
 testthat::test_that(
 	desc = "toSparseMatrix rejects temporal covariate data",
 	code = {
-		cateData <- makeSparseMatrixData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeSparseMatrixData()
+		withr::defer(expr = Andromeda::close(plceData))
 		testthat::local_mocked_bindings(
 			isTemporalCovariateData = function(x) TRUE,
 			.package = "FeatureExtraction"
 		)
 
 		testthat::expect_error(
-			object = toSparseMatrix(data = cateData),
+			object = toSparseMatrix(data = plceData),
 			regexp = "data must contain non-temporal, non-aggregated covariates"
 		)
 	}
@@ -177,44 +177,44 @@ testthat::test_that(
 testthat::test_that(
 	desc = "toSparseMatrix requires covariate reference coverage and is non-mutating",
 	code = {
-		cateData <- makeSparseMatrixData()
-		withr::defer(expr = Andromeda::close(cateData))
-		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
-		originalOutcomes <- PatientLevelCausalEffect:::collectTable(cateData@outcomes)
-		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
-		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
-		attr(cateData, "metaData") <- list(source = "test")
-		originalMetadata <- attr(cateData, "metaData")
+		plceData <- makeSparseMatrixData()
+		withr::defer(expr = Andromeda::close(plceData))
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(plceData@outcomes)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
+		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(plceData$covariateRef)
+		attr(plceData, "metaData") <- list(source = "test")
+		originalMetadata <- attr(plceData, "metaData")
 
-		toSparseMatrix(data = cateData)
+		toSparseMatrix(data = plceData)
 
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(plceData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData@outcomes),
+			object = PatientLevelCausalEffect:::collectTable(plceData@outcomes),
 			expected = originalOutcomes
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
 			expected = originalCovariates
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariateRef),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariateRef),
 			expected = originalCovariateRef
 		)
 		testthat::expect_identical(
-			object = attr(cateData, "metaData"),
+			object = attr(plceData, "metaData"),
 			expected = originalMetadata
 		)
-		testthat::expect_true(object = Andromeda::isValidAndromeda(cateData))
+		testthat::expect_true(object = Andromeda::isValidAndromeda(plceData))
 
-		covariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
+		covariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
 		covariates$covariateId[1] <- 999
-		cateData$covariates <- covariates
+		plceData$covariates <- covariates
 		testthat::expect_error(
-			object = toSparseMatrix(data = cateData),
+			object = toSparseMatrix(data = plceData),
 			regexp = "covariates\\$covariateId must occur in covariateRef\\$covariateId"
 		)
 	}

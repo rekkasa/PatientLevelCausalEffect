@@ -1,14 +1,14 @@
 if (!methods::isClass("CovariateData")) {
 	methods::setClass(Class = "CovariateData")
 }
-if (!methods::isClass("CateStudySettings")) {
-	methods::setOldClass(Classes = "CateStudySettings")
+if (!methods::isClass("PlceStudySettings")) {
+	methods::setOldClass(Classes = "PlceStudySettings")
 }
 #' Outcome-neutral OMOP patient-level causal effect data
 #'
 #' @slot population Treatment episodes and observation metadata.
 #' @slot outcomes Outcome events retained for later outcome selection.
-#' @slot studySettings A `CateStudySettings` object.
+#' @slot studySettings A `PlceStudySettings` object.
 #' @details Identifier columns are finite, nonmissing, whole-valued base-R
 #'   numeric vectors. Population row IDs are unique, and outcome and
 #'   covariate row IDs reference the population row IDs.
@@ -19,7 +19,7 @@ methods::setClass(
 	slots = c(
 		population = "ANY",
 		outcomes = "ANY",
-		studySettings = "CateStudySettings"
+		studySettings = "PlceStudySettings"
 	)
 )
 
@@ -128,8 +128,8 @@ checkPlceDataContract <- function(
 	if (!inherits(x = covariateData, what = "CovariateData")) {
 		rlang::abort("covariateData must inherit from CovariateData.")
 	}
-	if (!inherits(x = studySettings, what = "CateStudySettings")) {
-		rlang::abort("studySettings must inherit from CateStudySettings.")
+	if (!inherits(x = studySettings, what = "PlceStudySettings")) {
+		rlang::abort("studySettings must inherit from PlceStudySettings.")
 	}
 	if (is.null(populationData)) {
 		populationData <- collectTable(population)

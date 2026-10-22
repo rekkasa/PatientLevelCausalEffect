@@ -1,5 +1,5 @@
 testthat::test_that(
-	desc = "getDbCateData validates covariate settings before connecting",
+	desc = "getDbPlceData validates covariate settings before connecting",
 	code = {
 		connectedState <- new.env(parent = emptyenv())
 		connectedState$value <- FALSE
@@ -11,7 +11,7 @@ testthat::test_that(
 			.package = "DatabaseConnector"
 		)
 		testthat::expect_error(
-			object = getDbCateData(
+			object = getDbPlceData(
 				connectionDetails = structure(
 					.Data = list(),
 					class = "ConnectionDetails"
@@ -19,7 +19,7 @@ testthat::test_that(
 				cdmDatabaseSchema = "cdm",
 				cohortDatabaseSchema = "results",
 				cohortTable = "cohort",
-				cateStudySettings = makeStudySettings(),
+				plceStudySettings = makeStudySettings(),
 				covariateSettings = structure(
 					.Data = list(),
 					class = "CovariateSettings"
@@ -37,7 +37,7 @@ testthat::test_that(
 				cdmDatabaseSchema = "cdm",
 				cohortDatabaseSchema = "results",
 				cohortTable = "cohort",
-				cateStudySettings = makeStudySettings(),
+				plceStudySettings = makeStudySettings(),
 				covariateSettings = makeCovariateSettings(),
 				outcomeDatabaseSchema = "results",
 				outcomeTable = "cohort",
@@ -48,7 +48,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "getDbCateData emits sanitized extraction lifecycle events",
+	desc = "getDbPlceData emits sanitized extraction lifecycle events",
 	code = {
 		eventState <- new.env(parent = emptyenv())
 		eventState$events <- list()
@@ -62,7 +62,7 @@ testthat::test_that(
 			.package = "DatabaseConnector"
 		)
 		testthat::local_mocked_bindings(
-			extractCatePopulation = function(
+			extractPlcePopulation = function(
 				connection,
 				sourceDetails,
 				studySettings,
@@ -70,7 +70,7 @@ testthat::test_that(
 			) {
 				makePopulation()
 			},
-			extractCateOutcomes = function(
+			extractPlceOutcomes = function(
 				connection,
 				sourceDetails,
 				populationTable,
@@ -79,7 +79,7 @@ testthat::test_that(
 			) {
 				makeOutcomes()
 			},
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				eventState$events[[length(eventState$events) + 1L]] <- list(
 					level = level,
 					event = event,
@@ -92,7 +92,7 @@ testthat::test_that(
 			getDbCovariateData = function(...) makeCovariateData(),
 			.package = "FeatureExtraction"
 		)
-		cateData <- getDbCateData(
+		plceData <- getDbPlceData(
 			connectionDetails = structure(
 				.Data = list(),
 				class = "ConnectionDetails"
@@ -100,10 +100,10 @@ testthat::test_that(
 			cdmDatabaseSchema = "cdm",
 			cohortDatabaseSchema = "results",
 			cohortTable = "cohort",
-			cateStudySettings = makeStudySettings(),
+			plceStudySettings = makeStudySettings(),
 			covariateSettings = makeCovariateSettings()
 		)
-		withr::defer(expr = Andromeda::close(cateData))
+		withr::defer(expr = Andromeda::close(plceData))
 		testthat::expect_identical(
 			object = purrr::map_chr(
 				.x = eventState$events,
@@ -145,7 +145,7 @@ testthat::test_that(
 		queryState <- new.env(parent = emptyenv())
 		queryState$calls <- list()
 		testthat::local_mocked_bindings(
-			renderCateSql = function(...) "SELECT 1",
+			renderPlceSql = function(...) "SELECT 1",
 			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
@@ -168,7 +168,7 @@ testthat::test_that(
 		)
 		connection <- structure(.Data = list(), class = "fake")
 		studySettings <- makeStudySettings()
-		population <- PatientLevelCausalEffect:::extractCatePopulation(
+		population <- PatientLevelCausalEffect:::extractPlcePopulation(
 			connection = connection,
 			sourceDetails = sourceDetails,
 			studySettings = studySettings,
@@ -179,7 +179,7 @@ testthat::test_that(
 			expected = c(1L, 0L)
 		)
 		testthat::expect_true(object = is.integer(population$treatment))
-		PatientLevelCausalEffect:::extractCateOutcomes(
+		PatientLevelCausalEffect:::extractPlceOutcomes(
 			connection = connection,
 			sourceDetails = sourceDetails,
 			populationTable = "#plce_population",
@@ -200,7 +200,7 @@ testthat::test_that(
 	desc = "SQL extraction rejects invalid treatment values before coercion",
 	code = {
 		testthat::local_mocked_bindings(
-			renderCateSql = function(...) "SELECT 1",
+			renderPlceSql = function(...) "SELECT 1",
 			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
@@ -218,7 +218,7 @@ testthat::test_that(
 		)
 		connection <- structure(.Data = list(), class = "fake")
 		testthat::expect_error(
-			object = PatientLevelCausalEffect:::extractCatePopulation(
+			object = PatientLevelCausalEffect:::extractPlcePopulation(
 				connection = connection,
 				sourceDetails = sourceDetails,
 				studySettings = makeStudySettings(),
@@ -230,7 +230,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "getDbCateData supplies required extraction integration arguments",
+	desc = "getDbPlceData supplies required extraction integration arguments",
 	code = {
 		callState <- new.env(parent = emptyenv())
 		callState$insert <- NULL
@@ -248,7 +248,7 @@ testthat::test_that(
 			.package = "DatabaseConnector"
 		)
 		testthat::local_mocked_bindings(
-			extractCatePopulation = function(
+			extractPlcePopulation = function(
 				connection,
 				sourceDetails,
 				studySettings,
@@ -256,7 +256,7 @@ testthat::test_that(
 			) {
 				makePopulation()
 			},
-			extractCateOutcomes = function(
+			extractPlceOutcomes = function(
 				connection,
 				sourceDetails,
 				populationTable,
@@ -274,7 +274,7 @@ testthat::test_that(
 			},
 			.package = "FeatureExtraction"
 		)
-		cateData <- getDbCateData(
+		plceData <- getDbPlceData(
 			connectionDetails = structure(
 				.Data = list(),
 				class = "ConnectionDetails"
@@ -282,11 +282,11 @@ testthat::test_that(
 			cdmDatabaseSchema = "cdm",
 			cohortDatabaseSchema = "results",
 			cohortTable = "cohort",
-			cateStudySettings = makeStudySettings(),
+			plceStudySettings = makeStudySettings(),
 			covariateSettings = makeCovariateSettings(),
 			tempEmulationSchema = "scratch"
 		)
-		withr::defer(expr = Andromeda::close(cateData))
+		withr::defer(expr = Andromeda::close(plceData))
 		testthat::expect_true(object = callState$insert$tempTable)
 		testthat::expect_true(object = callState$insert$camelCaseToSnakeCase)
 		testthat::expect_true(
@@ -298,7 +298,7 @@ testthat::test_that(
 		)
 		testthat::expect_false(
 			object = "cohortStartDate" %in% names(
-				dplyr::collect(cateData@population)
+				dplyr::collect(plceData@population)
 			)
 		)
 		testthat::expect_identical(
@@ -328,7 +328,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "getDbCateData aligns numeric IDs and cleans source resources",
+	desc = "getDbPlceData aligns numeric IDs and cleans source resources",
 	code = {
 		resourceState <- new.env(parent = emptyenv())
 		resourceState$disconnected <- FALSE
@@ -350,7 +350,7 @@ testthat::test_that(
 			.package = "DatabaseConnector"
 		)
 		testthat::local_mocked_bindings(
-			extractCatePopulation = function(
+			extractPlcePopulation = function(
 				connection,
 				sourceDetails,
 				studySettings,
@@ -358,7 +358,7 @@ testthat::test_that(
 			) {
 				makePopulation()
 			},
-			extractCateOutcomes = function(
+			extractPlceOutcomes = function(
 				connection,
 				sourceDetails,
 				populationTable,
@@ -373,7 +373,7 @@ testthat::test_that(
 			getDbCovariateData = function(...) makeCovariateData(),
 			.package = "FeatureExtraction"
 		)
-		cateData <- getDbCateData(
+		plceData <- getDbPlceData(
 			connectionDetails = structure(
 				.Data = list(),
 				class = "ConnectionDetails"
@@ -381,12 +381,12 @@ testthat::test_that(
 			cdmDatabaseSchema = "cdm",
 			cohortDatabaseSchema = "results",
 			cohortTable = "cohort",
-			cateStudySettings = makeStudySettings(),
+			plceStudySettings = makeStudySettings(),
 			covariateSettings = makeCovariateSettings()
 		)
-		withr::defer(expr = Andromeda::close(cateData))
-		populationIds <- dplyr::collect(cateData@population)$rowId
-		outcomeIds <- dplyr::collect(cateData@outcomes)$rowId
+		withr::defer(expr = Andromeda::close(plceData))
+		populationIds <- dplyr::collect(plceData@population)$rowId
+		outcomeIds <- dplyr::collect(plceData@outcomes)$rowId
 		testthat::expect_true(object = is.double(populationIds))
 		testthat::expect_true(object = all(outcomeIds %in% populationIds))
 		testthat::expect_true(object = resourceState$dropped)
@@ -399,7 +399,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "getDbCateData disconnects after an extraction failure",
+	desc = "getDbPlceData disconnects after an extraction failure",
 	code = {
 		disconnectedState <- new.env(parent = emptyenv())
 		disconnectedState$value <- FALSE
@@ -413,7 +413,7 @@ testthat::test_that(
 			.package = "DatabaseConnector"
 		)
 		testthat::local_mocked_bindings(
-			extractCatePopulation = function(
+			extractPlcePopulation = function(
 				connection,
 				sourceDetails,
 				studySettings,
@@ -424,7 +424,7 @@ testthat::test_that(
 			.package = "PatientLevelCausalEffect"
 		)
 		testthat::expect_error(
-			object = getDbCateData(
+			object = getDbPlceData(
 				connectionDetails = structure(
 					.Data = list(),
 					class = "ConnectionDetails"
@@ -432,7 +432,7 @@ testthat::test_that(
 				cdmDatabaseSchema = "cdm",
 				cohortDatabaseSchema = "results",
 				cohortTable = "cohort",
-				cateStudySettings = makeStudySettings(),
+				plceStudySettings = makeStudySettings(),
 				covariateSettings = makeCovariateSettings()
 			),
 			regexp = "population extraction failed"

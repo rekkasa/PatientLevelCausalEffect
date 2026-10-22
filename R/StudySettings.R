@@ -30,7 +30,7 @@ assertFlag <- function(name, value) {
 	value
 }
 
-#' Create CATE study extraction settings
+#' Create PLCE study extraction settings
 #'
 #' @param targetId Positive cohort definition ID encoded as treatment 1.
 #' @param comparatorId Positive cohort definition ID encoded as treatment 0.
@@ -47,16 +47,16 @@ assertFlag <- function(name, value) {
 #' @details IDs and day counts are normalized to integer values. Missing,
 #'   non-finite, fractional, duplicate, or out-of-range values are rejected.
 #'   Treatment IDs must differ, and behavioral options must be scalar logicals.
-#' @returns A classed `CateStudySettings` list.
+#' @returns A classed `PlceStudySettings` list.
 #' @examples
-#' settings <- createCateStudySettings(
+#' settings <- createPlceStudySettings(
 #'   targetId = 10L,
 #'   comparatorId = 20L,
 #'   outcomeIds = c(30L, 40L)
 #' )
-#' stopifnot(inherits(x = settings, what = "CateStudySettings"))
+#' stopifnot(inherits(x = settings, what = "PlceStudySettings"))
 #' @export
-createCateStudySettings <- function(
+createPlceStudySettings <- function(
 	targetId,
 	comparatorId,
 	outcomeIds,
@@ -151,6 +151,6 @@ createCateStudySettings <- function(
 		),
 		priorOutcomeLookback = priorOutcomeLookback
 	)
-	class(settings) <- "CateStudySettings"
+	class(settings) <- "PlceStudySettings"
 	settings
 }

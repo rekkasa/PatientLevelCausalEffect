@@ -45,9 +45,9 @@ collectTreatmentTables <- function(data) {
 }
 
 expectTreatmentCovariateRollback <- function(failureIndex) {
-	cateData <- makeTreatmentCovariateData()
-	on.exit(Andromeda::close(cateData), add = TRUE)
-	originalTables <- collectTreatmentTables(data = cateData)
+	plceData <- makeTreatmentCovariateData()
+	on.exit(Andromeda::close(plceData), add = TRUE)
+	originalTables <- collectTreatmentTables(data = plceData)
 	originalAppendToTable <- Andromeda::appendToTable
 	originalCopyAndromeda <- Andromeda::copyAndromeda
 	copiedStore <- NULL
@@ -68,29 +68,29 @@ expectTreatmentCovariateRollback <- function(failureIndex) {
 	)
 
 	testthat::expect_error(
-		object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData),
+		object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData),
 		regexp = "simulated write failure"
 	)
 	testthat::expect_identical(
-		object = collectTreatmentTables(data = cateData),
+		object = collectTreatmentTables(data = plceData),
 		expected = originalTables
 	)
-	testthat::expect_silent(object = dplyr::collect(cateData$covariates))
+	testthat::expect_silent(object = dplyr::collect(plceData$covariates))
 	testthat::expect_false(object = Andromeda::isValidAndromeda(copiedStore))
 }
 
 testthat::test_that(
 	desc = "addTreatmentAsCovariate adds sparse treatment data and metadata",
 	code = {
-		cateData <- makeTreatmentCovariateData()
-		withr::defer(expr = Andromeda::close(cateData))
-		originalTables <- collectTreatmentTables(data = cateData)
-		originalPopulation <- dplyr::collect(cateData@population)
-		originalOutcomes <- dplyr::collect(cateData@outcomes)
-		originalSettings <- cateData@studySettings
-		originalMetadata <- attr(cateData, "metaData")
+		plceData <- makeTreatmentCovariateData()
+		withr::defer(expr = Andromeda::close(plceData))
+		originalTables <- collectTreatmentTables(data = plceData)
+		originalPopulation <- dplyr::collect(plceData@population)
+		originalOutcomes <- dplyr::collect(plceData@outcomes)
+		originalSettings <- plceData@studySettings
+		originalMetadata <- attr(plceData, "metaData")
 
-		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
+		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 		tables <- collectTreatmentTables(data = result)
 		treatmentRows <- tables$covariates[
@@ -101,7 +101,7 @@ testthat::test_that(
 		rownames(treatmentRows) <- NULL
 
 		testthat::expect_s4_class(object = result, class = "PlceData")
-		testthat::expect_false(object = identical(result, cateData))
+		testthat::expect_false(object = identical(result, plceData))
 		testthat::expect_equal(
 			object = treatmentRows,
 			expected = data.frame(
@@ -136,19 +136,19 @@ testthat::test_that(
 			)
 		)
 		testthat::expect_identical(
-			object = dplyr::collect(cateData@population),
+			object = dplyr::collect(plceData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = dplyr::collect(cateData@outcomes),
+			object = dplyr::collect(plceData@outcomes),
 			expected = originalOutcomes
 		)
 		testthat::expect_identical(
-			object = cateData@studySettings,
+			object = plceData@studySettings,
 			expected = originalSettings
 		)
 		testthat::expect_identical(
-			object = attr(cateData, "metaData"),
+			object = attr(plceData, "metaData"),
 			expected = originalMetadata
 		)
 		testthat::expect_identical(
@@ -156,10 +156,10 @@ testthat::test_that(
 			expected = originalMetadata
 		)
 		testthat::expect_identical(
-			object = collectTreatmentTables(data = cateData),
+			object = collectTreatmentTables(data = plceData),
 			expected = originalTables
 		)
-		testthat::expect_silent(object = dplyr::collect(cateData$covariates))
+		testthat::expect_silent(object = dplyr::collect(plceData$covariates))
 		testthat::expect_silent(object = dplyr::collect(result$covariates))
 	}
 )
@@ -167,10 +167,10 @@ testthat::test_that(
 testthat::test_that(
 	desc = "addTreatmentAsCovariate preserves FeatureExtraction reference extensions",
 	code = {
-		cateData <- makeExtendedTreatmentCovariateData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeExtendedTreatmentCovariateData()
+		withr::defer(expr = Andromeda::close(plceData))
 
-		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
+		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 		covariateRef <- collectTreatmentTables(data = result)$covariateRef
 		treatmentRow <- covariateRef[
@@ -204,29 +204,29 @@ testthat::test_that(
 testthat::test_that(
 	desc = "copyPlceData preserves backed slots and metadata",
 	code = {
-		cateData <- makeBackedTreatmentCovariateData()
-		withr::defer(expr = Andromeda::close(cateData))
-		attr(cateData, "metaData") <- list(source = "test")
+		plceData <- makeBackedTreatmentCovariateData()
+		withr::defer(expr = Andromeda::close(plceData))
+		attr(plceData, "metaData") <- list(source = "test")
 
-		result <- PatientLevelCausalEffect:::copyPlceData(data = cateData)
+		result <- PatientLevelCausalEffect:::copyPlceData(data = plceData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 
 		testthat::expect_s4_class(object = result, class = "PlceData")
 		testthat::expect_identical(
 			object = dplyr::collect(result@population),
-			expected = dplyr::collect(cateData@population)
+			expected = dplyr::collect(plceData@population)
 		)
 		testthat::expect_identical(
 			object = dplyr::collect(result@outcomes),
-			expected = dplyr::collect(cateData@outcomes)
+			expected = dplyr::collect(plceData@outcomes)
 		)
 		testthat::expect_identical(
 			object = result@studySettings,
-			expected = cateData@studySettings
+			expected = plceData@studySettings
 		)
 		testthat::expect_identical(
 			object = attr(result, "metaData"),
-			expected = attr(cateData, "metaData")
+			expected = attr(plceData, "metaData")
 		)
 	}
 )
@@ -275,13 +275,13 @@ testthat::test_that(
 testthat::test_that(
 	desc = "addTreatmentAsCovariate derives sparse rows from population row IDs",
 	code = {
-		cateData <- makeTreatmentCovariateData()
-		withr::defer(expr = Andromeda::close(cateData))
-		population <- dplyr::collect(cateData@population)[c(2, 1), ]
+		plceData <- makeTreatmentCovariateData()
+		withr::defer(expr = Andromeda::close(plceData))
+		population <- dplyr::collect(plceData@population)[c(2, 1), ]
 		population$treatment <- c(0L, 1L)
-		cateData@population <- population
+		plceData@population <- population
 
-		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
+		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 		covariates <- collectTreatmentTables(data = result)$covariates
 		treatmentRows <- covariates[
@@ -326,15 +326,15 @@ testthat::test_that(
 			}
 		)
 		for (invalidCase in invalidCases) {
-			cateData <- makeTreatmentCovariateData()
-			withr::defer(expr = Andromeda::close(cateData))
-			cateData <- invalidCase(cateData)
-			originalTables <- collectTreatmentTables(data = cateData)
+			plceData <- makeTreatmentCovariateData()
+			withr::defer(expr = Andromeda::close(plceData))
+			plceData <- invalidCase(plceData)
+			originalTables <- collectTreatmentTables(data = plceData)
 			testthat::expect_error(
-				object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
+				object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData)
 			)
 			testthat::expect_identical(
-				object = collectTreatmentTables(data = cateData),
+				object = collectTreatmentTables(data = plceData),
 				expected = originalTables
 			)
 		}
@@ -410,16 +410,16 @@ testthat::test_that(
 			}
 		)
 		for (collisionCase in collisionCases) {
-			cateData <- makeTreatmentCovariateData()
-			withr::defer(expr = Andromeda::close(cateData))
-			cateData <- collisionCase(cateData)
-			originalTables <- collectTreatmentTables(data = cateData)
+			plceData <- makeTreatmentCovariateData()
+			withr::defer(expr = Andromeda::close(plceData))
+			plceData <- collisionCase(plceData)
+			originalTables <- collectTreatmentTables(data = plceData)
 			testthat::expect_error(
-				object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData),
+				object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData),
 				regexp = "Treatment covariate metadata or identifiers already exist"
 			)
 			testthat::expect_identical(
-				object = collectTreatmentTables(data = cateData),
+				object = collectTreatmentTables(data = plceData),
 				expected = originalTables
 			)
 		}
@@ -429,10 +429,10 @@ testthat::test_that(
 testthat::test_that(
 	desc = "addTreatmentAsCovariate rejects repeated calls without mutation",
 	code = {
-		cateData <- makeTreatmentCovariateData()
-		withr::defer(expr = Andromeda::close(cateData))
-		originalInputTables <- collectTreatmentTables(data = cateData)
-		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
+		plceData <- makeTreatmentCovariateData()
+		withr::defer(expr = Andromeda::close(plceData))
+		originalInputTables <- collectTreatmentTables(data = plceData)
+		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 		originalTables <- collectTreatmentTables(data = result)
 
@@ -445,7 +445,7 @@ testthat::test_that(
 			expected = originalTables
 		)
 		testthat::expect_equal(
-			object = collectTreatmentTables(data = cateData),
+			object = collectTreatmentTables(data = plceData),
 			expected = originalInputTables
 		)
 	}
@@ -463,9 +463,9 @@ testthat::test_that(
 testthat::test_that(
 	desc = "setTreatment creates non-mutating counterfactual treatment copies",
 	code = {
-		cateData <- makeTreatmentCovariateData()
-		withr::defer(expr = Andromeda::close(cateData))
-		preparedData <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
+		plceData <- makeTreatmentCovariateData()
+		withr::defer(expr = Andromeda::close(plceData))
+		preparedData <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData)
 		withr::defer(expr = Andromeda::close(preparedData), priority = "last")
 		originalPopulation <- dplyr::collect(preparedData@population)
 		originalTables <- collectTreatmentTables(data = preparedData)
@@ -521,7 +521,7 @@ testthat::test_that(
 			regexp = "setTo"
 		)
 		testthat::expect_error(
-			object = PatientLevelCausalEffect:::setTreatment(data = cateData, setTo = 0L),
+			object = PatientLevelCausalEffect:::setTreatment(data = plceData, setTo = 0L),
 			regexp = "canonical Treatment"
 		)
 		malformedData <- PatientLevelCausalEffect:::copyPlceData(data = preparedData)
@@ -541,9 +541,9 @@ testthat::test_that(
 testthat::test_that(
 	desc = "setTreatment closes failed counterfactual copies",
 	code = {
-		cateData <- makeTreatmentCovariateData()
-		withr::defer(expr = Andromeda::close(cateData))
-		preparedData <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
+		plceData <- makeTreatmentCovariateData()
+		withr::defer(expr = Andromeda::close(plceData))
+		preparedData <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData)
 		withr::defer(expr = Andromeda::close(preparedData), priority = "last")
 		originalTables <- collectTreatmentTables(data = preparedData)
 		originalCopyAndromeda <- Andromeda::copyAndromeda

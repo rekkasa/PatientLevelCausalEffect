@@ -70,7 +70,7 @@ makeSLearnerData <- function(covariateIds = c(101, 102)) {
 		covariateData = covariateData,
 		population = population,
 		outcomes = outcomes,
-		studySettings = createCateStudySettings(
+		studySettings = createPlceStudySettings(
 			targetId = 10L,
 			comparatorId = 20L,
 			outcomeIds = 30L,
@@ -90,16 +90,16 @@ makeSLearnerMockTrainData <- function(plpData, population) {
 testthat::test_that(
 	desc = "SLearner uses direct non-Cyclops probability predictions",
 	code = {
-		cateData <- makeSLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
-		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
-		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
+		plceData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
 		fitContainsTreatment <- FALSE
 		savedPath <- NULL
 		events <- character()
 		fittedModel <- structure(list(id = 1L), class = "plpModel")
 		testthat::local_mocked_bindings(
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
 			.package = "PatientLevelCausalEffect"
@@ -151,7 +151,7 @@ testthat::test_that(
 			outcomeId = 30L,
 			outcomeModelSettings = makeSLearnerModelSettings()
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		outputDirectory <- tempfile(pattern = "s-learner-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 
@@ -162,7 +162,7 @@ testthat::test_that(
 		)
 		testthat::expect_identical(
 			object = learner$fit(
-				data = cateData,
+				data = plceData,
 				outputDirectory = outputDirectory
 			),
 			expected = learner
@@ -179,11 +179,11 @@ testthat::test_that(
 		)
 		testthat::expect_true(object = file.exists(file.path(savedPath, "mock-model")))
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(plceData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
 			expected = originalCovariates
 		)
 
@@ -191,14 +191,14 @@ testthat::test_that(
 			rowId = c(4, 1),
 			unused = c("a", "b")
 		)
-		result <- learner$predict(data = cateData, population = predictionPopulation)
+		result <- learner$predict(data = plceData, population = predictionPopulation)
 		testthat::expect_equal(
 			object = result,
 			expected = data.frame(
 				rowId = c(4, 1),
 				mu0 = c(0.5, 0.4),
 				mu1 = c(0.2, 0.1),
-				cate = c(0.3, 0.3)
+				plce = c(0.3, 0.3)
 			)
 		)
 		testthat::expect_identical(
@@ -218,10 +218,10 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "SLearner preserves Cyclops logistic probabilities when calculating CATE",
+	desc = "SLearner preserves Cyclops logistic probabilities when calculating PLCE",
 	code = {
-		cateData <- makeSLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		fittedModel <- structure(list(id = 1L), class = "plpModel")
 		testthat::local_mocked_bindings(
 			splitData = function(plpData, population, splitSettings) {
@@ -268,13 +268,13 @@ testthat::test_that(
 				cyclopsModelType = "logistic"
 			)
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		outputDirectory <- tempfile(pattern = "s-learner-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		learner$fit(data = cateData, outputDirectory = outputDirectory)
+		learner$fit(data = plceData, outputDirectory = outputDirectory)
 
 		result <- learner$predict(
-			data = cateData,
+			data = plceData,
 			population = data.frame(rowId = c(4, 1))
 		)
 		testthat::expect_equal(
@@ -283,7 +283,7 @@ testthat::test_that(
 				rowId = c(4, 1),
 				mu0 = c(0.8, 0.9),
 				mu1 = c(0.1, 0.2),
-				cate = c(0.7, 0.7)
+				plce = c(0.7, 0.7)
 			)
 		)
 	}
@@ -292,8 +292,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "SLearner warns for unsupported interactions and preserves fitted state",
 	code = {
-		cateData <- makeSLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		fitCount <- 0L
 		saveCount <- 0L
 		testthat::local_mocked_bindings(
@@ -328,7 +328,7 @@ testthat::test_that(
 			outcomeModelSettings = makeSLearnerModelSettings(),
 			interactionCovariateIds = 9999L
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		firstDirectory <- tempfile(pattern = "s-learner-")
 		secondDirectory <- tempfile(pattern = "s-learner-")
 		withr::defer(expr = unlink(firstDirectory, recursive = TRUE))
@@ -336,7 +336,7 @@ testthat::test_that(
 
 		testthat::expect_warning(
 			object = learner$fit(
-				data = cateData,
+				data = plceData,
 				outputDirectory = firstDirectory
 			),
 			regexp = "interactions are not yet supported"
@@ -345,7 +345,7 @@ testthat::test_that(
 		testthat::expect_warning(
 			object = testthat::expect_error(
 				learner$fit(
-					data = cateData,
+					data = plceData,
 					outputDirectory = secondDirectory
 				),
 				regexp = "model saving failed"
@@ -360,16 +360,16 @@ testthat::test_that(
 testthat::test_that(
 	desc = "SLearner rejects invalid prediction requests and incompatible schemas",
 	code = {
-		cateData <- makeSLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createSLearnerSettings(
 			outcomeId = 30L,
 			outcomeModelSettings = makeSLearnerModelSettings()
 		)
-		unfittedLearner <- createCateLearner(cateSettings = settings)
+		unfittedLearner <- createPlceLearner(plceSettings = settings)
 		testthat::expect_error(
 			object = unfittedLearner$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = 1)
 			),
 			regexp = "Call fit"
@@ -400,13 +400,13 @@ testthat::test_that(
 			},
 			.package = "PatientLevelPrediction"
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		outputDirectory <- tempfile(pattern = "s-learner-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		learner$fit(data = cateData, outputDirectory = outputDirectory)
+		learner$fit(data = plceData, outputDirectory = outputDirectory)
 		testthat::expect_error(
 			object = learner$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(1, 1))
 			),
 			regexp = "rowId"

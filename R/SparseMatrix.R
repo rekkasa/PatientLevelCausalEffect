@@ -19,7 +19,7 @@
 #'
 #' @examples
 #' \dontrun{
-#' sparseData <- toSparseMatrix(data = cateData)
+#' sparseData <- toSparseMatrix(data = plceData)
 #' sparseData$dataMatrix
 #' }
 #' @export

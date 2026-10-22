@@ -2,8 +2,8 @@ MetaLearner <- R6::R6Class(
 	classname = "MetaLearner",
 	private = list(settings = NULL),
 	public = list(
-		initialize = function(cateSettings) {
-			private$settings <- cateSettings
+		initialize = function(plceSettings) {
+			private$settings <- plceSettings
 		},
 		getSettings = function() {
 			private$settings
@@ -39,7 +39,7 @@ SLearner <- R6::R6Class(
 			tryCatch(
 				expr = {
 					settings <- self$getSettings()
-					validateLearnerSettings(cateSettings = settings)
+					validateLearnerSettings(plceSettings = settings)
 					validatePlceData(
 						data = data,
 						purpose = "training",
@@ -147,16 +147,16 @@ SLearner <- R6::R6Class(
 						mu0 = mu0,
 						mu1 = mu1
 					)
-					cate <- mu0 - mu1
-					if (anyNA(cate) || !all(is.finite(cate)) ||
-						any(cate < -1 | cate > 1)) {
-						rlang::abort("cate must contain finite values in [-1, 1].")
+					plce <- mu0 - mu1
+					if (anyNA(plce) || !all(is.finite(plce)) ||
+						any(plce < -1 | plce > 1)) {
+						rlang::abort("plce must contain finite values in [-1, 1].")
 					}
 					result <- data.frame(
 						rowId = population$rowId,
 						mu0 = mu0,
 						mu1 = mu1,
-						cate = cate,
+						plce = plce,
 						stringsAsFactors = FALSE
 					)
 					logSLearnerEvent(
@@ -210,7 +210,7 @@ TLearner <- R6::R6Class(
 			tryCatch(
 				expr = {
 					settings <- self$getSettings()
-					validateLearnerSettings(cateSettings = settings)
+					validateLearnerSettings(plceSettings = settings)
 					validatePlceData(
 						data = data,
 						purpose = "training",
@@ -305,16 +305,16 @@ TLearner <- R6::R6Class(
 						mu0 = mu0,
 						mu1 = mu1
 					)
-					cate <- mu0 - mu1
-					if (anyNA(cate) || !all(is.finite(cate)) ||
-						any(cate < -1 | cate > 1)) {
-						rlang::abort("cate must contain finite values in [-1, 1].")
+					plce <- mu0 - mu1
+					if (anyNA(plce) || !all(is.finite(plce)) ||
+						any(plce < -1 | plce > 1)) {
+						rlang::abort("plce must contain finite values in [-1, 1].")
 					}
 					result <- data.frame(
 						rowId = population$rowId,
 						mu0 = mu0,
 						mu1 = mu1,
-						cate = cate,
+						plce = plce,
 						stringsAsFactors = FALSE
 					)
 					logSLearnerEvent(
@@ -354,13 +354,13 @@ TLearner <- R6::R6Class(
 	)
 )
 
-validateLearnerSettings <- function(cateSettings) {
-	isS <- inherits(x = cateSettings, what = "SLearnerSettings")
-	isT <- inherits(x = cateSettings, what = "TLearnerSettings")
-	if (!is.list(cateSettings) || isS == isT) {
+validateLearnerSettings <- function(plceSettings) {
+	isS <- inherits(x = plceSettings, what = "SLearnerSettings")
+	isT <- inherits(x = plceSettings, what = "TLearnerSettings")
+	if (!is.list(plceSettings) || isS == isT) {
 		rlang::abort(
 			stringr::str_c(
-				"cateSettings must inherit from SLearnerSettings or ",
+				"plceSettings must inherit from SLearnerSettings or ",
 				"TLearnerSettings."
 			)
 		)
@@ -370,68 +370,68 @@ validateLearnerSettings <- function(cateSettings) {
 	} else {
 		c("outcomeId", "targetOutcomeModelSettings", "comparatorOutcomeModelSettings")
 	}
-	if (!all(requiredFields %in% names(cateSettings)) || anyDuplicated(names(cateSettings))) {
-		rlang::abort("cateSettings must contain all required fields without duplicate names.")
+	if (!all(requiredFields %in% names(plceSettings)) || anyDuplicated(names(plceSettings))) {
+		rlang::abort("plceSettings must contain all required fields without duplicate names.")
 	}
 	if (isS) {
-		validateOutcomeId(outcomeId = cateSettings$outcomeId)
+		validateOutcomeId(outcomeId = plceSettings$outcomeId)
 		validateBinaryOutcomeModelSettings(
-			settings = cateSettings$outcomeModelSettings,
+			settings = plceSettings$outcomeModelSettings,
 			argumentName = "outcomeModelSettings"
 		)
 		validateCovariateIds(
-			covariateIds = cateSettings$interactionCovariateIds,
+			covariateIds = plceSettings$interactionCovariateIds,
 			argumentName = "interactionCovariateIds"
 		)
 	} else {
-		validateOutcomeId(outcomeId = cateSettings$outcomeId)
+		validateOutcomeId(outcomeId = plceSettings$outcomeId)
 		validateBinaryOutcomeModelSettings(
-			settings = cateSettings$targetOutcomeModelSettings,
+			settings = plceSettings$targetOutcomeModelSettings,
 			argumentName = "targetOutcomeModelSettings"
 		)
 		validateBinaryOutcomeModelSettings(
-			settings = cateSettings$comparatorOutcomeModelSettings,
+			settings = plceSettings$comparatorOutcomeModelSettings,
 			argumentName = "comparatorOutcomeModelSettings"
 		)
 	}
-	invisible(cateSettings)
+	invisible(plceSettings)
 }
 
 logSLearnerEvent <- function(level, event, fields) {
 	try(
-		expr = logCateEvent(level = level, event = event, fields = fields),
+		expr = logPlceEvent(level = level, event = event, fields = fields),
 		silent = TRUE
 	)
 	invisible(NULL)
 }
 
-newConfiguredLearner <- function(learnerClass, cateSettings) {
-	learnerClass$new(cateSettings = cateSettings)
+newConfiguredLearner <- function(learnerClass, plceSettings) {
+	learnerClass$new(plceSettings = plceSettings)
 }
 
-#' Create an unfitted configured CATE learner
+#' Create an unfitted configured PLCE learner
 #'
-#' @param cateSettings An `SLearnerSettings` or `TLearnerSettings` object.
+#' @param plceSettings An `SLearnerSettings` or `TLearnerSettings` object.
 #' @returns A configured, unfitted `SLearner` or `TLearner` R6 object.
 #' @details S-learners fit one model with a treatment covariate; T-learners fit
 #'   separate target and comparator models. Adapters save fitted models and
 #'   normalize predictions to probabilities. `getModel()` returns the raw fitted
 #'   backend model for S-learners, or a named target/comparator list for T-learners.
-#'   Prediction returns comparator risk, target-treatment risk, and CATE.
+#'   Prediction returns comparator risk, target-treatment risk, and PLCE.
 #' @examples
 #' settings <- createSLearnerSettings(
 #' 	outcomeId = 30L,
 #' 	outcomeModelSettings = createGlmnetOutcomeModelSettings()
 #' )
-#' learner <- createCateLearner(cateSettings = settings)
+#' learner <- createPlceLearner(plceSettings = settings)
 #' stopifnot(!learner$isFitted())
 #' @export
-createCateLearner <- function(cateSettings) {
+createPlceLearner <- function(plceSettings) {
 	result <- tryCatch(
 		expr = {
-			validateLearnerSettings(cateSettings = cateSettings)
+			validateLearnerSettings(plceSettings = plceSettings)
 			learnerClass <- if (inherits(
-				x = cateSettings,
+				x = plceSettings,
 				what = "SLearnerSettings"
 			)) {
 				SLearner
@@ -440,11 +440,11 @@ createCateLearner <- function(cateSettings) {
 			}
 			newConfiguredLearner(
 				learnerClass = learnerClass,
-				cateSettings = cateSettings
+				plceSettings = plceSettings
 			)
 		},
 		error = function(error) {
-			logCateEvent(
+			logPlceEvent(
 				level = "error",
 				event = "validation.failed",
 				fields = list(stage = "learner")
@@ -453,14 +453,14 @@ createCateLearner <- function(cateSettings) {
 		}
 	)
 	learnerType <- if (inherits(
-		x = cateSettings,
+		x = plceSettings,
 		what = "SLearnerSettings"
 	)) {
 		"S"
 	} else {
 		"T"
 	}
-	logCateEvent(
+	logPlceEvent(
 		level = "info",
 		event = "learner.created",
 		fields = list(

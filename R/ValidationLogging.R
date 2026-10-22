@@ -66,14 +66,14 @@ createFeatureSchema <- function(covariateRef) {
 	ids <- sort(as.numeric(ids))
 	structure(
 		.Data = list(covariateIds = ids),
-		class = "CateFeatureSchema"
+		class = "PlceFeatureSchema"
 	)
 }
 
 validateFeatureSchema <- function(covariateRef, featureSchema) {
-	if (!inherits(x = featureSchema, what = "CateFeatureSchema") ||
+	if (!inherits(x = featureSchema, what = "PlceFeatureSchema") ||
 		!is.list(featureSchema) || is.null(featureSchema$covariateIds)) {
-		rlang::abort("featureSchema must inherit from CateFeatureSchema.")
+		rlang::abort("featureSchema must inherit from PlceFeatureSchema.")
 	}
 	reference <- createFeatureSchema(covariateRef)$covariateIds
 	expected <- sort(featureSchema$covariateIds)
@@ -161,7 +161,7 @@ validatePlceData <- function(
 			invisible(data)
 		},
 		error = function(error) {
-			logCateEvent(
+			logPlceEvent(
 				level = "error",
 				event = "validation.failed",
 				fields = list(stage = purpose)
@@ -172,7 +172,7 @@ validatePlceData <- function(
 	invisible(result)
 }
 
-logCateEvent <- function(
+logPlceEvent <- function(
 	level = c("info", "warn", "error", "debug"),
 	event,
 	fields = list()
@@ -291,17 +291,17 @@ validateOperationalFields <- function(fields) {
 	TRUE
 }
 
-withCateEvent <- function(event, fields, code) {
+withPlceEvent <- function(event, fields, code) {
 	started <- stringr::str_c(event, ".started")
 	completed <- stringr::str_c(event, ".completed")
 	failed <- stringr::str_c(event, ".failed")
-	logCateEvent(level = "info", event = started, fields = fields)
+	logPlceEvent(level = "info", event = started, fields = fields)
 	startTime <- proc.time()[["elapsed"]]
 	tryCatch(
 		expr = {
 			value <- force(code)
 			elapsed <- proc.time()[["elapsed"]] - startTime
-			logCateEvent(
+			logPlceEvent(
 				level = "info",
 				event = completed,
 				fields = c(fields, list(elapsed_seconds = elapsed))
@@ -309,7 +309,7 @@ withCateEvent <- function(event, fields, code) {
 			value
 		},
 		error = function(error) {
-			logCateEvent(level = "error", event = failed, fields = fields)
+			logPlceEvent(level = "error", event = failed, fields = fields)
 			stop(error = error)
 		}
 	)

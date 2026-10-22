@@ -61,7 +61,7 @@ createGlmnetOutcomeModelSettings <- function(
 #' @param outcomeModelSettings A binary outcome model specification.
 #' @param interactionCovariateIds Optional explicit covariate identifiers.
 #' @returns A classed `SLearnerSettings` list.
-#' @details Outcome model adapters return probabilities before CATE is calculated.
+#' @details Outcome model adapters return probabilities before PLCE is calculated.
 #' @examples
 #' settings <- createSLearnerSettings(
 #' 	outcomeId = 30L,
@@ -101,13 +101,13 @@ createSLearnerSettings <- function(
 			)
 		},
 		error = function(error) {
-			logCateEvent(
+			logPlceEvent(
 				level = "error", event = "validation.failed", fields = list(stage = "settings.s")
 			)
 			stop(error = error)
 		}
 	)
-	logCateEvent(
+	logPlceEvent(
 		level = "info", event = "settings.s.created",
 		fields = list(learner_type = "S", outcome_id = result$outcomeId)
 	)
@@ -154,13 +154,13 @@ createTLearnerSettings <- function(
 			)
 		},
 		error = function(error) {
-			logCateEvent(
+			logPlceEvent(
 				level = "error", event = "validation.failed", fields = list(stage = "settings.t")
 			)
 			stop(error = error)
 		}
 	)
-	logCateEvent(
+	logPlceEvent(
 		level = "info", event = "settings.t.created",
 		fields = list(learner_type = "T", outcome_id = result$outcomeId)
 	)

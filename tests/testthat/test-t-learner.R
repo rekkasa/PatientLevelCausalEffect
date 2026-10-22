@@ -59,7 +59,7 @@ makeTLearnerData <- function(outcomeRowIds = c(1, 3)) {
 		covariateData = covariateData,
 		population = population,
 		outcomes = outcomes,
-		studySettings = createCateStudySettings(
+		studySettings = createPlceStudySettings(
 			targetId = 10L,
 			comparatorId = 20L,
 			outcomeIds = 30L,
@@ -123,13 +123,13 @@ addTLearnerTreatmentCollision <- function(data, collisionType) {
 testthat::test_that(
 	desc = "TLearner fits and saves independent arm-specific models",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
-		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
-		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
-		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
-		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(cateData$analysisRef)
-		originalOutcomes <- PatientLevelCausalEffect:::collectTable(cateData@outcomes)
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
+		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(plceData$covariateRef)
+		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(plceData$analysisRef)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(plceData@outcomes)
 		targetModelSettings <- makeTLearnerModelSettings(identifier = "target")
 		comparatorModelSettings <- makeTLearnerModelSettings(
 			identifier = "comparator"
@@ -151,7 +151,7 @@ testthat::test_that(
 				hyperParameterSettings = comparatorHyperparameters
 			)
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		testthat::expect_false(object = learner$isFitted())
 		fitCalls <- list()
 		fittedModels <- list()
@@ -163,7 +163,7 @@ testthat::test_that(
 			regexp = "Call fit"
 		)
 		testthat::local_mocked_bindings(
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
 			.package = "PatientLevelCausalEffect"
@@ -212,7 +212,7 @@ testthat::test_that(
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 
 		result <- withVisible(learner$fit(
-			data = cateData,
+			data = plceData,
 			outputDirectory = outputDirectory
 		))
 
@@ -266,28 +266,28 @@ testthat::test_that(
 		)
 		testthat::expect_false(object = any(containsTreatment))
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(plceData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
 			expected = originalCovariates
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariateRef),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariateRef),
 			expected = originalCovariateRef
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$analysisRef),
+			object = PatientLevelCausalEffect:::collectTable(plceData$analysisRef),
 			expected = originalAnalysisRef
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData@outcomes),
+			object = PatientLevelCausalEffect:::collectTable(plceData@outcomes),
 			expected = originalOutcomes
 		)
-		testthat::expect_silent(object = dplyr::collect(cateData$covariates))
-		testthat::expect_silent(object = dplyr::collect(cateData$covariateRef))
-		testthat::expect_silent(object = dplyr::collect(cateData$analysisRef))
+		testthat::expect_silent(object = dplyr::collect(plceData$covariates))
+		testthat::expect_silent(object = dplyr::collect(plceData$covariateRef))
+		testthat::expect_silent(object = dplyr::collect(plceData$analysisRef))
 		testthat::expect_true(object = all(c(
 			"t_learner.fit.started",
 			"t_learner.fit.completed"
@@ -298,8 +298,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner uses PLP default hyperparameters for null arm settings",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -307,7 +307,7 @@ testthat::test_that(
 				identifier = "comparator"
 			)
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		defaultHyperparameterCount <- 0L
 		receivedHyperparameters <- list()
 		testthat::local_mocked_bindings(
@@ -344,7 +344,7 @@ testthat::test_that(
 		outputDirectory <- tempfile(pattern = "t-learner-default-hyperparameters-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 
-		learner$fit(data = cateData, outputDirectory = outputDirectory)
+		learner$fit(data = plceData, outputDirectory = outputDirectory)
 
 		testthat::expect_identical(
 			object = defaultHyperparameterCount,
@@ -364,8 +364,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner accepts empty output directories and rejects populated ones",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -373,7 +373,7 @@ testthat::test_that(
 				identifier = "comparator"
 			)
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		fitCount <- 0L
 		testthat::local_mocked_bindings(
 			splitData = function(plpData, population, splitSettings) {
@@ -404,7 +404,7 @@ testthat::test_that(
 
 		testthat::expect_error(
 			object = learner$fit(
-				data = cateData,
+				data = plceData,
 				outputDirectory = emptyDirectory
 			),
 			NA
@@ -417,7 +417,7 @@ testthat::test_that(
 
 		testthat::expect_error(
 			object = learner$fit(
-				data = cateData,
+				data = plceData,
 				outputDirectory = populatedDirectory
 			),
 			regexp = "outputDirectory must be empty"
@@ -430,8 +430,8 @@ testthat::test_that(
 	desc = "TLearner validates each arm before fitting either model",
 	code = {
 		for (outcomeRowId in c(1, 3)) {
-			cateData <- makeTLearnerData(outcomeRowIds = outcomeRowId)
-			withr::defer(expr = Andromeda::close(cateData))
+			plceData <- makeTLearnerData(outcomeRowIds = outcomeRowId)
+			withr::defer(expr = Andromeda::close(plceData))
 			settings <- createTLearnerSettings(
 				outcomeId = 30L,
 				targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -439,7 +439,7 @@ testthat::test_that(
 					identifier = "comparator"
 				)
 			)
-			learner <- createCateLearner(cateSettings = settings)
+			learner <- createPlceLearner(plceSettings = settings)
 			fitCount <- 0L
 			testthat::local_mocked_bindings(
 				fitPlp = function(
@@ -459,7 +459,7 @@ testthat::test_that(
 
 			testthat::expect_error(
 				object = learner$fit(
-					data = cateData,
+					data = plceData,
 					outputDirectory = outputDirectory
 				),
 				regexp = "Each treatment arm"
@@ -481,10 +481,10 @@ testthat::test_that(
 			"analysisReferenceName"
 		)
 		for (collisionType in collisionTypes) {
-			cateData <- makeTLearnerData()
-			withr::defer(expr = Andromeda::close(cateData))
+			plceData <- makeTLearnerData()
+			withr::defer(expr = Andromeda::close(plceData))
 			addTLearnerTreatmentCollision(
-				data = cateData,
+				data = plceData,
 				collisionType = collisionType
 			)
 			settings <- createTLearnerSettings(
@@ -494,7 +494,7 @@ testthat::test_that(
 					identifier = "comparator"
 				)
 			)
-			learner <- createCateLearner(cateSettings = settings)
+			learner <- createPlceLearner(plceSettings = settings)
 			fitCount <- 0L
 			testthat::local_mocked_bindings(
 				fitPlp = function(
@@ -514,7 +514,7 @@ testthat::test_that(
 
 			testthat::expect_error(
 				object = learner$fit(
-					data = cateData,
+					data = plceData,
 					outputDirectory = outputDirectory
 				),
 				regexp = "Treatment covariate metadata"
@@ -534,8 +534,8 @@ testthat::test_that(
 			"comparatorSave"
 		)
 		for (failureStage in failureStages) {
-			cateData <- makeTLearnerData()
-			withr::defer(expr = Andromeda::close(cateData))
+			plceData <- makeTLearnerData()
+			withr::defer(expr = Andromeda::close(plceData))
 			settings <- createTLearnerSettings(
 				outcomeId = 30L,
 				targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -543,12 +543,12 @@ testthat::test_that(
 					identifier = "comparator"
 				)
 			)
-			learner <- createCateLearner(cateSettings = settings)
+			learner <- createPlceLearner(plceSettings = settings)
 			fitCount <- 0L
 			saveCount <- 0L
 			events <- character()
 			testthat::local_mocked_bindings(
-				logCateEvent = function(level, event, fields) {
+				logPlceEvent = function(level, event, fields) {
 					events <<- c(events, event)
 				},
 				.package = "PatientLevelCausalEffect"
@@ -594,7 +594,7 @@ testthat::test_that(
 
 			testthat::expect_error(
 				object = learner$fit(
-					data = cateData,
+					data = plceData,
 					outputDirectory = outputDirectory
 				),
 				regexp = "simulated"
@@ -608,14 +608,14 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner retains its previous models after a failed refit",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
 			comparatorOutcomeModelSettings = makeTLearnerModelSettings(identifier = "comparator")
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		fitCount <- 0L
 		saveCount <- 0L
 		testthat::local_mocked_bindings(
@@ -650,7 +650,7 @@ testthat::test_that(
 		withr::defer(expr = unlink(firstDirectory, recursive = TRUE))
 		withr::defer(expr = unlink(secondDirectory, recursive = TRUE))
 
-		learner$fit(data = cateData, outputDirectory = firstDirectory)
+		learner$fit(data = plceData, outputDirectory = firstDirectory)
 		privateState <- learner$.__enclos_env__$private
 		firstTargetOutcomeModel <- privateState$targetOutcomeModel
 		firstComparatorOutcomeModel <- privateState$comparatorOutcomeModel
@@ -659,7 +659,7 @@ testthat::test_that(
 		firstModels <- learner$getModel()
 		testthat::expect_error(
 			object = learner$fit(
-				data = cateData,
+				data = plceData,
 				outputDirectory = secondDirectory
 			),
 			regexp = "simulated refit saving failure"
@@ -691,8 +691,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner preserves primary fitting errors when logging fails",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -700,9 +700,9 @@ testthat::test_that(
 				identifier = "comparator"
 			)
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		testthat::local_mocked_bindings(
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				rlang::abort("simulated logging failure")
 			},
 			.package = "PatientLevelCausalEffect"
@@ -730,7 +730,7 @@ testthat::test_that(
 
 		testthat::expect_error(
 			object = learner$fit(
-				data = cateData,
+				data = plceData,
 				outputDirectory = outputDirectory
 			),
 			regexp = "simulated fitting failure"
@@ -742,8 +742,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner fitting is unaffected by logging failures",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -751,9 +751,9 @@ testthat::test_that(
 				identifier = "comparator"
 			)
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		testthat::local_mocked_bindings(
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				rlang::abort("simulated logging failure")
 			},
 			.package = "PatientLevelCausalEffect"
@@ -784,7 +784,7 @@ testthat::test_that(
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
 
 		testthat::expect_silent(learner$fit(
-			data = cateData,
+			data = plceData,
 			outputDirectory = outputDirectory
 		))
 		testthat::expect_true(object = learner$isFitted())
@@ -794,8 +794,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner predicts both arms in requested order without mutation",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -803,29 +803,29 @@ testthat::test_that(
 				identifier = "comparator"
 			)
 		)
-		unfittedLearner <- createCateLearner(cateSettings = settings)
+		unfittedLearner <- createPlceLearner(plceSettings = settings)
 		predictionPopulation <- data.frame(
 			rowId = c(4, 1),
 			unused = c("a", "b")
 		)
 		testthat::expect_error(
 			object = unfittedLearner$predict(
-				data = cateData,
+				data = plceData,
 				population = predictionPopulation
 			),
 			regexp = "Call fit"
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		comparatorCalls <- list()
 		targetCalls <- list()
 		events <- character()
-		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
-		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
-		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
-		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(cateData$analysisRef)
-		originalOutcomes <- PatientLevelCausalEffect:::collectTable(cateData@outcomes)
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
+		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(plceData$covariateRef)
+		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(plceData$analysisRef)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(plceData@outcomes)
 		testthat::local_mocked_bindings(
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
 			.package = "PatientLevelCausalEffect"
@@ -858,14 +858,14 @@ testthat::test_that(
 		)
 
 		result <- learner$predict(
-			data = cateData,
+			data = plceData,
 			population = predictionPopulation
 		)
 
 		testthat::expect_s3_class(object = result, class = "data.frame")
 		testthat::expect_identical(
 			object = names(result),
-			expected = c("rowId", "mu0", "mu1", "cate")
+			expected = c("rowId", "mu0", "mu1", "plce")
 		)
 		testthat::expect_equal(
 			object = result,
@@ -873,13 +873,13 @@ testthat::test_that(
 				rowId = c(4, 1),
 				mu0 = c(0.30, 0.10),
 				mu1 = c(0.20, 0.25),
-				cate = c(0.10, -0.15)
+				plce = c(0.10, -0.15)
 			)
 		)
 		testthat::expect_length(object = comparatorCalls, n = 1L)
 		testthat::expect_length(object = targetCalls, n = 1L)
 		for (call in c(comparatorCalls, targetCalls)) {
-			testthat::expect_identical(object = call$data, expected = cateData)
+			testthat::expect_identical(object = call$data, expected = plceData)
 			testthat::expect_identical(
 				object = call$population,
 				expected = predictionPopulation
@@ -891,23 +891,23 @@ testthat::test_that(
 			testthat::expect_false(object = 999 %in% call$covariateIds)
 		}
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(plceData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
 			expected = originalCovariates
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariateRef),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariateRef),
 			expected = originalCovariateRef
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$analysisRef),
+			object = PatientLevelCausalEffect:::collectTable(plceData$analysisRef),
 			expected = originalAnalysisRef
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData@outcomes),
+			object = PatientLevelCausalEffect:::collectTable(plceData@outcomes),
 			expected = originalOutcomes
 		)
 		testthat::expect_identical(
@@ -933,8 +933,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner rejects invalid prediction inputs before invoking models",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -942,7 +942,7 @@ testthat::test_that(
 				identifier = "comparator"
 			)
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		comparatorCallCount <- 0L
 		targetCallCount <- 0L
 		configureTLearnerForPrediction(
@@ -968,7 +968,7 @@ testthat::test_that(
 		for (invalidPopulation in invalidPopulations) {
 			testthat::expect_error(
 				object = learner$predict(
-					data = cateData,
+					data = plceData,
 					population = invalidPopulation
 				),
 				regexp = "rowId|population"
@@ -1004,8 +1004,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner prediction uses fitted model schemas and ordered risks",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -1013,7 +1013,7 @@ testthat::test_that(
 				identifier = "comparator"
 			)
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		fitCount <- 0L
 		predictionCalls <- integer()
 		testthat::local_mocked_bindings(
@@ -1055,10 +1055,10 @@ testthat::test_that(
 		)
 		outputDirectory <- tempfile(pattern = "t-learner-prediction-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		learner$fit(data = cateData, outputDirectory = outputDirectory)
+		learner$fit(data = plceData, outputDirectory = outputDirectory)
 
 		result <- learner$predict(
-			data = cateData,
+			data = plceData,
 			population = data.frame(rowId = c(4, 1), unused = c("a", "b"))
 		)
 
@@ -1069,7 +1069,7 @@ testthat::test_that(
 				rowId = c(4, 1),
 				mu0 = c(0.30, 0.10),
 				mu1 = c(0.20, 0.25),
-				cate = c(0.10, -0.15)
+				plce = c(0.10, -0.15)
 			)
 		)
 		testthat::expect_identical(object = predictionCalls, expected = c(2L, 1L))
@@ -1101,8 +1101,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner rejects invalid probabilities and preserves primary outcomes",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
@@ -1119,7 +1119,7 @@ testthat::test_that(
 			aboveRange = c(0.2, 1.1)
 		)
 		for (invalidPrediction in invalidPredictions) {
-			learner <- createCateLearner(cateSettings = settings)
+			learner <- createPlceLearner(plceSettings = settings)
 			targetCallCount <- 0L
 			configureTLearnerForPrediction(
 				learner = learner,
@@ -1131,14 +1131,14 @@ testthat::test_that(
 			)
 			testthat::expect_error(
 				object = learner$predict(
-					data = cateData,
+					data = plceData,
 					population = data.frame(rowId = c(4, 1))
 				),
 				regexp = "mu0 and mu1"
 			)
 			testthat::expect_identical(object = targetCallCount, expected = 1L)
 		}
-		targetInvalidLearner <- createCateLearner(cateSettings = settings)
+		targetInvalidLearner <- createPlceLearner(plceSettings = settings)
 		configureTLearnerForPrediction(
 			learner = targetInvalidLearner,
 			comparatorPredictRisk = function(data, population) c(0.2, 0.3),
@@ -1146,12 +1146,12 @@ testthat::test_that(
 		)
 		testthat::expect_error(
 			object = targetInvalidLearner$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(4, 1))
 			),
 			regexp = "mu0 and mu1"
 		)
-		learner <- createCateLearner(cateSettings = settings)
+		learner <- createPlceLearner(plceSettings = settings)
 		targetOutcomeModel <- list(
 			predictRisk = function(data, population) {
 				rlang::abort("simulated target prediction failure")
@@ -1169,21 +1169,21 @@ testthat::test_that(
 			targetFittedModel = privateState$targetFittedModel,
 			comparatorFittedModel = privateState$comparatorFittedModel
 		)
-		workingLearner <- createCateLearner(cateSettings = settings)
+		workingLearner <- createPlceLearner(plceSettings = settings)
 		configureTLearnerForPrediction(
 			learner = workingLearner,
 			comparatorPredictRisk = function(data, population) c(0.3, 0.1),
 			targetPredictRisk = function(data, population) c(0.2, 0.25)
 		)
 		testthat::local_mocked_bindings(
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				rlang::abort("simulated logging failure")
 			},
 			.package = "PatientLevelCausalEffect"
 		)
 		testthat::expect_error(
 			object = learner$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(4, 1))
 			),
 			regexp = "simulated target prediction failure"
@@ -1199,7 +1199,7 @@ testthat::test_that(
 		)
 		testthat::expect_silent(
 			workingResult <- workingLearner$predict(
-				data = cateData,
+				data = plceData,
 				population = data.frame(rowId = c(4, 1))
 			)
 		)
@@ -1209,7 +1209,7 @@ testthat::test_that(
 				rowId = c(4, 1),
 				mu0 = c(0.3, 0.1),
 				mu1 = c(0.2, 0.25),
-				cate = c(0.1, -0.15)
+				plce = c(0.1, -0.15)
 			)
 		)
 	}
@@ -1218,8 +1218,8 @@ testthat::test_that(
 testthat::test_that(
 	desc = "TLearner preserves inputs and state after model prediction failures",
 	code = {
-		cateData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
 		predictionPopulation <- data.frame(
 			rowId = c(4, 1),
 			unused = c("a", "b")
@@ -1231,15 +1231,15 @@ testthat::test_that(
 				identifier = "comparator"
 			)
 		)
-		learner <- createCateLearner(cateSettings = settings)
-		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
-		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
-		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
-		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(cateData$analysisRef)
-		originalOutcomes <- PatientLevelCausalEffect:::collectTable(cateData@outcomes)
+		learner <- createPlceLearner(plceSettings = settings)
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
+		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(plceData$covariateRef)
+		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(plceData$analysisRef)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(plceData@outcomes)
 		events <- character()
 		testthat::local_mocked_bindings(
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
 			.package = "PatientLevelCausalEffect"
@@ -1261,30 +1261,30 @@ testthat::test_that(
 
 		testthat::expect_error(
 			object = learner$predict(
-				data = cateData,
+				data = plceData,
 				population = predictionPopulation
 			),
 			regexp = "simulated target prediction failure"
 		)
 
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(plceData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
 			expected = originalCovariates
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$covariateRef),
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariateRef),
 			expected = originalCovariateRef
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData$analysisRef),
+			object = PatientLevelCausalEffect:::collectTable(plceData$analysisRef),
 			expected = originalAnalysisRef
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::collectTable(cateData@outcomes),
+			object = PatientLevelCausalEffect:::collectTable(plceData@outcomes),
 			expected = originalOutcomes
 		)
 		testthat::expect_identical(
@@ -1308,7 +1308,7 @@ testthat::test_that(
 			object = "t_learner.predict.completed" %in% events
 		)
 
-		comparatorFailureLearner <- createCateLearner(cateSettings = settings)
+		comparatorFailureLearner <- createPlceLearner(plceSettings = settings)
 		targetCallCount <- 0L
 		configureTLearnerForPrediction(
 			learner = comparatorFailureLearner,
@@ -1322,7 +1322,7 @@ testthat::test_that(
 		)
 		testthat::expect_error(
 			object = comparatorFailureLearner$predict(
-				data = cateData,
+				data = plceData,
 				population = predictionPopulation
 			),
 			regexp = "simulated comparator prediction failure"

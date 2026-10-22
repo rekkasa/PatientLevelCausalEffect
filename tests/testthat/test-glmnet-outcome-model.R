@@ -35,7 +35,7 @@ makeGlmnetFixture <- function(covariateIds = c(101, 102)) {
 	)
 	data <- PatientLevelCausalEffect:::newPlceData(
 		covariateData = covariateData, population = population, outcomes = outcomes,
-		studySettings = PatientLevelCausalEffect::createCateStudySettings(
+		studySettings = PatientLevelCausalEffect::createPlceStudySettings(
 			targetId = 10L, comparatorId = 20L, outcomeIds = 30L, riskWindowEnd = 14L
 		)
 	)
@@ -395,7 +395,7 @@ testthat::test_that(desc = "fit and save failures preserve previous fitted state
 	)
 	events <- character()
 	testthat::local_mocked_bindings(
-		logCateEvent = function(level, event, fields) {
+		logPlceEvent = function(level, event, fields) {
 			events <<- c(events, event)
 			stop("logging unavailable")
 		},
@@ -460,7 +460,7 @@ testthat::test_that(desc = "fit and save failures preserve previous fitted state
 	testthat::expect_true("outcome_model.predict.failed" %in% events)
 })
 
-testthat::test_that(desc = "real glmnet S and T learners expose raw artifacts and ordered CATE", code = {
+testthat::test_that(desc = "real glmnet S and T learners expose raw artifacts and ordered PLCE", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
 	originalCovariates <- PatientLevelCausalEffect:::collectTable(fixture$data$covariates)
@@ -478,7 +478,7 @@ testthat::test_that(desc = "real glmnet S and T learners expose raw artifacts an
 				comparatorOutcomeModelSettings = settings
 			)
 		}
-		learner <- PatientLevelCausalEffect::createCateLearner(cateSettings = learnerSettings)
+		learner <- PatientLevelCausalEffect::createPlceLearner(plceSettings = learnerSettings)
 		path <- glmnetTestDirectory()
 		testthat::expect_identical(
 			object = learner$fit(data = fixture$data, outputDirectory = path), expected = learner
@@ -486,7 +486,7 @@ testthat::test_that(desc = "real glmnet S and T learners expose raw artifacts an
 		testthat::expect_true(learner$isFitted())
 		result <- learner$predict(data = fixture$data, population = population)
 		testthat::expect_identical(object = result$rowId, expected = population$rowId)
-		testthat::expect_identical(object = result$cate, expected = result$mu0 - result$mu1)
+		testthat::expect_identical(object = result$plce, expected = result$mu0 - result$mu1)
 		testthat::expect_true(all(result$mu0 >= 0 & result$mu0 <= 1))
 		testthat::expect_true(all(result$mu1 >= 0 & result$mu1 <= 1))
 		if (learnerType == "S") {
@@ -645,7 +645,7 @@ testthat::test_that(desc = "mixed T learners retain real glmnet and mocked PLP a
 		},
 		.package = "PatientLevelPrediction"
 	)
-	learner <- PatientLevelCausalEffect::createCateLearner(cateSettings = PatientLevelCausalEffect::createTLearnerSettings(
+	learner <- PatientLevelCausalEffect::createPlceLearner(plceSettings = PatientLevelCausalEffect::createTLearnerSettings(
 		outcomeId = 30L,
 		targetOutcomeModelSettings = PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.02),
 		comparatorOutcomeModelSettings = PatientLevelCausalEffect:::createPlpOutcomeModelSettings(
@@ -674,7 +674,7 @@ testthat::test_that(desc = "mixed T learners retain real glmnet and mocked PLP a
 	testthat::expect_equal(object = result$mu1, expected = as.numeric(stats::predict(
 		object = raw$target, newx = x, s = 0.02, type = "response"
 	)))
-	testthat::expect_identical(object = result$cate, expected = result$mu0 - result$mu1)
+	testthat::expect_identical(object = result$plce, expected = result$mu0 - result$mu1)
 	testthat::expect_identical(
 		object = PatientLevelCausalEffect:::collectTable(fixture$data$covariates), expected = before
 	)

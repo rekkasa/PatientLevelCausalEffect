@@ -7,7 +7,7 @@ makeTrainingStudySettings <- function(
 	riskWindowStart = 1L,
 	riskWindowEnd = 10L
 ) {
-	createCateStudySettings(
+	createPlceStudySettings(
 		targetId = 10L,
 		comparatorId = 20L,
 		outcomeIds = c(30L, 40L),
@@ -70,10 +70,10 @@ makeTrainingPlceData <- function(
 testthat::test_that(
 	desc = "training population applies outcome windows and censoring",
 	code = {
-		cateData <- makeTrainingPlceData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTrainingPlceData()
+		withr::defer(expr = Andromeda::close(plceData))
 		trainingPopulation <- PatientLevelCausalEffect:::deriveTrainingPopulation(
-			data = cateData,
+			data = plceData,
 			outcomeId = 30L
 		)
 		expected <- data.frame(
@@ -88,7 +88,7 @@ testthat::test_that(
 			object = trainingPopulation,
 			expected = expected
 		)
-		testthat::expect_true(object = Andromeda::isAndromeda(cateData))
+		testthat::expect_true(object = Andromeda::isAndromeda(plceData))
 	}
 )
 
@@ -99,10 +99,10 @@ testthat::test_that(
 			removeSubjectsWithPriorOutcome = TRUE,
 			priorOutcomeLookback = 5L
 		)
-		cateData <- makeTrainingPlceData(studySettings = settings)
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTrainingPlceData(studySettings = settings)
+		withr::defer(expr = Andromeda::close(plceData))
 		trainingPopulation <- PatientLevelCausalEffect:::deriveTrainingPopulation(
-			data = cateData,
+			data = plceData,
 			outcomeId = 30L
 		)
 		testthat::expect_false(object = 4 %in% trainingPopulation$rowId)
@@ -153,10 +153,10 @@ testthat::test_that(
 			includeAllOutcomes = FALSE,
 			minTimeAtRisk = 100L
 		)
-		cateData <- makeTrainingPlceData(studySettings = settings)
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTrainingPlceData(studySettings = settings)
+		withr::defer(expr = Andromeda::close(plceData))
 		trainingPopulation <- PatientLevelCausalEffect:::deriveTrainingPopulation(
-			data = cateData,
+			data = plceData,
 			outcomeId = 30L
 		)
 		testthat::expect_true(object = 3 %in% trainingPopulation$rowId)
@@ -172,11 +172,11 @@ testthat::test_that(
 			includeAllOutcomes = FALSE,
 			minTimeAtRisk = 100L
 		)
-		cateData <- makeTrainingPlceData(studySettings = settings)
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTrainingPlceData(studySettings = settings)
+		withr::defer(expr = Andromeda::close(plceData))
 		testthat::expect_error(
 			object = PatientLevelCausalEffect:::deriveTrainingPopulation(
-				data = cateData,
+				data = plceData,
 				outcomeId = 30L
 			),
 			regexp = "No eligible training rows remain"
@@ -202,10 +202,10 @@ testthat::test_that(
 testthat::test_that(
 	desc = "T-learner validation requires both labels in each arm",
 	code = {
-		cateData <- makeTrainingPlceData()
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTrainingPlceData()
+		withr::defer(expr = Andromeda::close(plceData))
 		trainingPopulation <- PatientLevelCausalEffect:::deriveTrainingPopulation(
-			data = cateData,
+			data = plceData,
 			outcomeId = 30L
 		)
 		trainingPopulation$outcomeCount[
@@ -266,11 +266,11 @@ testthat::test_that(
 	code = {
 		population <- makeTrainingPopulation()
 		population$followUpEndDate[1] <- NA
-		cateData <- makeTrainingPlceData(population = population)
-		withr::defer(expr = Andromeda::close(cateData))
+		plceData <- makeTrainingPlceData(population = population)
+		withr::defer(expr = Andromeda::close(plceData))
 		testthat::expect_error(
 			object = PatientLevelCausalEffect:::deriveTrainingPopulation(
-				data = cateData,
+				data = plceData,
 				outcomeId = 30L
 			),
 			regexp = "followUpEndDate.*Date"

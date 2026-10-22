@@ -22,16 +22,16 @@ state on the caller's behalf.
 
 ## Usage
 
-`getDbCateData()` extracts treatment, outcome, and covariate data using one
+`getDbPlceData()` extracts treatment, outcome, and covariate data using one
 source connection:
 
 ```r
-cateData <- PatientLevelCausalEffect::getDbCateData(
+plceData <- PatientLevelCausalEffect::getDbPlceData(
 	connectionDetails = connectionDetails,
 	cdmDatabaseSchema = "cdm",
 	cohortDatabaseSchema = "results",
 	cohortTable = "cohort",
-	cateStudySettings = studySettings,
+	plceStudySettings = studySettings,
 	covariateSettings = covariateSettings
 )
 ```
@@ -95,16 +95,16 @@ tLearnerSettings <- PatientLevelCausalEffect::createTLearnerSettings(
 	comparatorOutcomeModelSettings = glmnetSettings
 )
 
-tLearner <- PatientLevelCausalEffect::createCateLearner(cateSettings = tLearnerSettings)
-tLearner$fit(data = cateData, outputDirectory = "t-learner-results")
+tLearner <- PatientLevelCausalEffect::createPlceLearner(plceSettings = tLearnerSettings)
+tLearner$fit(data = plceData, outputDirectory = "t-learner-results")
 models <- tLearner$getModel()
 predictions <- tLearner$predict(
-	data = cateData,
+	data = plceData,
 	population = data.frame(rowId = requestedRowIds)
 )
 ```
 
-`createCateLearner()` returns a configured, unfitted learner. `fit()` requires
+`createPlceLearner()` returns a configured, unfitted learner. `fit()` requires
 a new or empty output directory. Adapters save their fitted models there;
 T-learner models are stored under separate `target` and `comparator` directories.
 glmnet writes `model.rds`, containing the model, selected lambda, settings, and
@@ -115,9 +115,9 @@ After a successful fit, `getModel()` returns the raw backend model for an
 S-learner, or a named `target`/`comparator` list for a T-learner.
 
 Both learners return `rowId`, `mu0` (comparator risk), `mu1` (target risk), and
-`cate = mu0 - mu1` in the requested row order. Adapters normalize binary
+`plce = mu0 - mu1` in the requested row order. Adapters normalize binary
 predictions as probabilities without applying a second inverse link to PLP output. Positive
-CATE indicates lower outcome risk under target treatment. S-learners add the
+PLCE indicates lower outcome risk under target treatment. S-learners add the
 treatment covariate internally. Explicit `interactionCovariateIds` are retained
 but currently trigger a warning and are ignored during fitting; omit the
 argument when no interactions are requested.
@@ -129,7 +129,7 @@ This is a clean-break API: learner constructors no longer accept raw
 ## Configuration
 
 The extraction settings and covariate settings are supplied through
-`cateStudySettings` and `covariateSettings`; their accepted classes and
+`plceStudySettings` and `covariateSettings`; their accepted classes and
 contents are validated at the public boundary.
 
 ## Project Structure

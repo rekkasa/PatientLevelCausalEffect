@@ -58,7 +58,7 @@ testthat::test_that(
 			object = schema$covariateIds,
 			expected = c(10, 20)
 		)
-		testthat::expect_s3_class(object = schema, class = "CateFeatureSchema")
+		testthat::expect_s3_class(object = schema, class = "PlceFeatureSchema")
 		testthat::expect_invisible(
 			PatientLevelCausalEffect:::validateFeatureSchema(
 				covariateRef = reference,
@@ -148,24 +148,24 @@ testthat::test_that(
 		covariateData[["covariateRef"]] <- tibble::tibble(
 			covariateId = c(101, 102)
 		)
-		cateData <- PatientLevelCausalEffect:::newPlceData(
+		plceData <- PatientLevelCausalEffect:::newPlceData(
 			covariateData = covariateData,
 			population = makePopulation(),
 			outcomes = makeOutcomes(),
 			studySettings = makeStudySettings()
 		)
-		withr::defer(expr = Andromeda::close(cateData))
+		withr::defer(expr = Andromeda::close(plceData))
 		testthat::expect_invisible(
 			PatientLevelCausalEffect:::validatePlceData(
-				data = cateData,
+				data = plceData,
 				purpose = "training",
 				outcomeId = 30L
 			)
 		)
-		testthat::expect_true(object = Andromeda::isAndromeda(cateData))
+		testthat::expect_true(object = Andromeda::isAndromeda(plceData))
 		testthat::expect_error(
 			object = PatientLevelCausalEffect:::validatePlceData(
-				data = cateData,
+				data = plceData,
 				purpose = "training",
 				outcomeId = 40L
 			),
@@ -192,7 +192,7 @@ testthat::test_that(
 			.package = "ParallelLogger"
 		)
 		testthat::expect_invisible(
-			PatientLevelCausalEffect:::logCateEvent(
+			PatientLevelCausalEffect:::logPlceEvent(
 				level = "info",
 				event = "extraction.started",
 				fields = list(
@@ -209,7 +209,7 @@ testthat::test_that(
 			)
 		)
 		testthat::expect_error(
-			object = PatientLevelCausalEffect:::logCateEvent(
+			object = PatientLevelCausalEffect:::logPlceEvent(
 				level = "info",
 				event = "invalid event",
 				fields = list(outcome_id = 30)
@@ -240,7 +240,7 @@ testthat::test_that(
 			.x = invalidCounts,
 			.f = function(outcomeCount) {
 				testthat::expect_error(
-					object = PatientLevelCausalEffect:::logCateEvent(
+					object = PatientLevelCausalEffect:::logPlceEvent(
 						level = "info",
 						event = "extraction.started",
 						fields = list(outcome_count = outcomeCount)
@@ -250,7 +250,7 @@ testthat::test_that(
 			}
 		)
 		testthat::expect_error(
-			object = PatientLevelCausalEffect:::logCateEvent(
+			object = PatientLevelCausalEffect:::logPlceEvent(
 				level = "info",
 				event = "extraction.started",
 				fields = list(connection_details = "secret")
@@ -269,13 +269,13 @@ testthat::test_that(
 	code = {
 		events <- character()
 		testthat::local_mocked_bindings(
-			logCateEvent = function(level, event, fields) {
+			logPlceEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
 			.package = "PatientLevelCausalEffect"
 		)
 		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::withCateEvent(
+			object = PatientLevelCausalEffect:::withPlceEvent(
 				event = "fit",
 				fields = list(),
 				code = 42
@@ -287,7 +287,7 @@ testthat::test_that(
 			expected = c("fit.started", "fit.completed")
 		)
 		testthat::expect_error(
-			object = PatientLevelCausalEffect:::withCateEvent(
+			object = PatientLevelCausalEffect:::withPlceEvent(
 				event = "fit",
 				fields = list(),
 				code = rlang::abort("original failure", class = "test_error")

@@ -24,7 +24,7 @@ A classed \code{SLearnerSettings} list.
 Create binary S-learner settings
 }
 \details{
-Outcome model adapters return probabilities before CATE is calculated.
+Outcome model adapters return probabilities before PLCE is calculated.
 }
 \examples{
 settings <- createSLearnerSettings(

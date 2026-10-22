@@ -28,7 +28,7 @@ subsets retain a stable feature schema. Covariate rows with duplicate
 }
 \examples{
 \dontrun{
-sparseData <- toSparseMatrix(data = cateData)
+sparseData <- toSparseMatrix(data = plceData)
 sparseData$dataMatrix
 }
 }

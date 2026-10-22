@@ -5,7 +5,7 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(covariateData))
 		population <- makePopulation()
 		outcomes <- makeOutcomes()
-		cateData <- PatientLevelCausalEffect:::newPlceData(
+		plceData <- PatientLevelCausalEffect:::newPlceData(
 			covariateData = covariateData,
 			population = population,
 			outcomes = outcomes,
@@ -13,23 +13,23 @@ testthat::test_that(
 		)
 
 		testthat::expect_s4_class(
-			object = cateData,
+			object = plceData,
 			class = "PlceData"
 		)
 		testthat::expect_s4_class(
-			object = cateData,
+			object = plceData,
 			class = "CovariateData"
 		)
 		testthat::expect_identical(
-			object = dplyr::collect(cateData@population)$rowId,
+			object = dplyr::collect(plceData@population)$rowId,
 			expected = population$rowId
 		)
 		testthat::expect_identical(
-			object = dplyr::collect(cateData@outcomes)$outcomeId,
+			object = dplyr::collect(plceData@outcomes)$outcomeId,
 			expected = outcomes$outcomeId
 		)
 		testthat::expect_identical(
-			object = dplyr::collect(cateData$covariates)$covariateId,
+			object = dplyr::collect(plceData$covariates)$covariateId,
 			expected = c(101, 102)
 		)
 	}

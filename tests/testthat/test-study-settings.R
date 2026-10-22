@@ -1,7 +1,7 @@
 testthat::test_that(
 	desc = "study settings match the documented defaults",
 	code = {
-		settings <- createCateStudySettings(
+		settings <- createPlceStudySettings(
 			targetId = 10L,
 			comparatorId = 20L,
 			outcomeIds = c(30L, 40L)
@@ -21,7 +21,7 @@ testthat::test_that(
 				removeSubjectsWithPriorOutcome = TRUE,
 				priorOutcomeLookback = 99999L
 			),
-			class = "CateStudySettings"
+			class = "PlceStudySettings"
 		)
 		testthat::expect_identical(
 			object = settings,
@@ -33,7 +33,7 @@ testthat::test_that(
 testthat::test_that(
 	desc = "study settings normalize whole numeric values",
 	code = {
-		settings <- createCateStudySettings(
+		settings <- createPlceStudySettings(
 			targetId = 10,
 			comparatorId = 20,
 			outcomeIds = c(30, 40),
@@ -65,7 +65,7 @@ testthat::test_that(
 testthat::test_that(
 	desc = "study settings retain valid custom fields in signature order",
 	code = {
-		settings <- createCateStudySettings(
+		settings <- createPlceStudySettings(
 			targetId = 1L,
 			comparatorId = 2L,
 			outcomeIds = 3L,
@@ -103,7 +103,7 @@ testthat::test_that(
 			.x = invalidValues,
 			.f = function(value) {
 				testthat::expect_error(
-					object = createCateStudySettings(
+					object = createPlceStudySettings(
 						targetId = value,
 						comparatorId = 2L,
 						outcomeIds = 3L
@@ -113,7 +113,7 @@ testthat::test_that(
 			}
 		)
 		testthat::expect_error(
-			object = createCateStudySettings(
+			object = createPlceStudySettings(
 				targetId = 1L,
 				comparatorId = 2L,
 				outcomeIds = c(3L, 3L)
@@ -121,7 +121,7 @@ testthat::test_that(
 			regexp = "unique"
 		)
 		testthat::expect_error(
-			object = createCateStudySettings(
+			object = createPlceStudySettings(
 				targetId = 1L,
 				comparatorId = 2L,
 				outcomeIds = integer()
@@ -129,7 +129,7 @@ testthat::test_that(
 			regexp = "outcomeIds"
 		)
 		testthat::expect_error(
-			object = createCateStudySettings(
+			object = createPlceStudySettings(
 				targetId = 1L,
 				comparatorId = 2L,
 				outcomeIds = 3L,
@@ -139,7 +139,7 @@ testthat::test_that(
 			regexp = "riskWindowEnd"
 		)
 		testthat::expect_error(
-			object = createCateStudySettings(
+			object = createPlceStudySettings(
 				targetId = 1L,
 				comparatorId = 2L,
 				outcomeIds = 3L,
@@ -148,7 +148,7 @@ testthat::test_that(
 			regexp = "washoutPeriod"
 		)
 		testthat::expect_error(
-			object = createCateStudySettings(
+			object = createPlceStudySettings(
 				targetId = 1L,
 				comparatorId = 2L,
 				outcomeIds = 3L,
@@ -157,7 +157,7 @@ testthat::test_that(
 			regexp = "riskWindowStart"
 		)
 		testthat::expect_error(
-			object = createCateStudySettings(
+			object = createPlceStudySettings(
 				targetId = 1L,
 				comparatorId = 2L,
 				outcomeIds = 3L,
@@ -166,7 +166,7 @@ testthat::test_that(
 			regexp = "minTimeAtRisk"
 		)
 		testthat::expect_error(
-			object = createCateStudySettings(
+			object = createPlceStudySettings(
 				targetId = 1L,
 				comparatorId = 2L,
 				outcomeIds = 3L,
@@ -181,7 +181,7 @@ testthat::test_that(
 	desc = "study settings reject equal treatment IDs and bad flags",
 	code = {
 		testthat::expect_error(
-			object = createCateStudySettings(
+			object = createPlceStudySettings(
 				targetId = 10L,
 				comparatorId = 10L,
 				outcomeIds = 30L
@@ -192,7 +192,7 @@ testthat::test_that(
 			.x = list(NA, c(TRUE, FALSE), 1L),
 			.f = function(value) {
 				testthat::expect_error(
-					object = createCateStudySettings(
+					object = createPlceStudySettings(
 						targetId = 1L,
 						comparatorId = 2L,
 						outcomeIds = 3L,
