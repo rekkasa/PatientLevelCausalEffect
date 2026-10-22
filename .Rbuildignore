@@ -2,7 +2,10 @@
 ^\.git$
 ^\.gitignore$
 ^\.project$
+^\.opencode$
+^opencode\.json$
 ^opencode\.jsonc$
+^test\.R$
 ^function_structure\.md$
 ^renv/activate\.R$
 ^renv/settings\.json$

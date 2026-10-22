@@ -60,7 +60,7 @@ renderCateSql <- function(
 		"sql",
 		"sql_server",
 		fileName,
-		package = "OmopCate"
+		package = "PatientLevelCausalEffect"
 	)
 	if (!nzchar(sqlPath)) {
 		sqlPath <- file.path("inst", "sql", "sql_server", fileName)
@@ -176,7 +176,7 @@ dropSourceTable <- function(connection, tableName) {
 	)
 }
 
-#' Extract OMOP CATE data into a local `CateData` object
+#' Extract OMOP CATE data into a local `PlceData` object
 #'
 #' @param connectionDetails DatabaseConnector connection details.
 #' @param cdmDatabaseSchema OMOP CDM schema.
@@ -189,7 +189,7 @@ dropSourceTable <- function(connection, tableName) {
 #' @param tempEmulationSchema Optional temporary-table emulation schema.
 #' @description
 #' Identifier columns are finite, nonmissing, whole-valued numeric vectors.
-#' @returns An open, locally backed `CateData` object. The source connection
+#' @returns An open, locally backed `PlceData` object. The source connection
 #'   is closed before return; callers own the local Andromeda lifecycle.
 #' @section Lifecycle:
 #' This extraction interface is experimental and may change before release.
@@ -229,7 +229,7 @@ getDbCateData <- function(
 	)
 	connection <- NULL
 	covariateData <- NULL
-	populationTable <- "#omopcate_population"
+	populationTable <- "#plce_population"
 	tempTableCreated <- FALSE
 	ownershipTransferred <- FALSE
 	withr::defer(expr = {
@@ -308,13 +308,13 @@ getDbCateData <- function(
 			covariateData$outcomes <- outcomes
 			populationStore <- covariateData$population
 			outcomesStore <- covariateData$outcomes
-			cateData <- newCateData(
+			cateData <- newPlceData(
 				covariateData = covariateData,
 				population = populationStore,
 				outcomes = outcomesStore,
 				studySettings = cateStudySettings
 			)
-			validateCateData(data = cateData, purpose = "prediction")
+			validatePlceData(data = cateData, purpose = "prediction")
 			ownershipTransferred <- TRUE
 			cateData
 		}

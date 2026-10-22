@@ -109,20 +109,20 @@ testthat::test_that(
 				malformed <- settings
 				malformed[[field]] <- NULL
 				testthat::expect_error(
-					object = OmopCate:::validateOutcomeModelSettings(settings = malformed),
+					object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = malformed),
 					regexp = "missing required fields"
 				)
 			}
 			malformed <- settings
 			malformed$backend <- "other"
 			testthat::expect_error(
-				object = OmopCate:::validateOutcomeModelSettings(settings = malformed),
+				object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = malformed),
 				regexp = "backend"
 			)
 			malformed <- c(settings, settings["backend"])
 			class(malformed) <- class(settings)
 			testthat::expect_error(
-				object = OmopCate:::validateOutcomeModelSettings(settings = malformed),
+				object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = malformed),
 				regexp = "OutcomeModelSettings"
 			)
 		}
@@ -133,7 +133,7 @@ testthat::test_that(
 			))
 		)) {
 			testthat::expect_error(
-				object = OmopCate:::validateOutcomeModelSettings(settings = settings),
+				object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = settings),
 				regexp = "OutcomeModelSettings"
 			)
 		}

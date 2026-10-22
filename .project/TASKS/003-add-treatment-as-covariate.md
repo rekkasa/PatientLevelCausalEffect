@@ -4,7 +4,7 @@
 
 The in-place mutation contract in this task is superseded by
 `.project/TASKS/004-nonmutating-treatment-covariate.md`. The implementation
-must leave caller-owned `CateData` unchanged and return an independent copy.
+must leave caller-owned `PlceData` unchanged and return an independent copy.
 
 ## Objective
 
@@ -23,15 +23,15 @@ atomic in-place mutation.
 
 Existing and available:
 
-- `CateData`
-- `validateCateData()`
+- `PlceData`
+- `validatePlceData()`
 - `collectTable()`
 - `validateRowIds()`
 - `validateBinaryValues()`
 - Andromeda-backed FeatureExtraction tables
 - `Andromeda`
 
-The existing `validateCateData(data, purpose = "prediction")` supports
+The existing `validatePlceData(data, purpose = "prediction")` supports
 single-arm populations, as required here.
 
 ## Authorized files
@@ -52,7 +52,7 @@ function index.
   - Named arguments for multi-argument calls.
   - No `library()` or `require()` calls.
 - Keep the function internal and unexported.
-- Mutate the supplied open `CateData` object in place.
+- Mutate the supplied open `PlceData` object in place.
 - Return the same object backed by the same open Andromeda store.
 - Validate all inputs and collisions before mutation.
 - Require exact canonical schemas for `covariates`, `covariateRef`, and
@@ -67,7 +67,7 @@ function index.
 
 ## Acceptance criteria
 
-- Valid two-arm data succeeds and returns the identical open `CateData` object.
+- Valid two-arm data succeeds and returns the identical open `PlceData` object.
 - Mutations are observable through the original input object.
 - Exactly one covariate row is added for each treated population row.
 - No rows are added for treatment-zero population rows.
@@ -98,7 +98,7 @@ function index.
 
 ## Out of scope
 
-- Copying `CateData`.
+- Copying `PlceData`.
 - Changing treatment assignments.
 - S-learner fitting or prediction.
 - Treatment interactions.

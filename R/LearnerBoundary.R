@@ -40,7 +40,7 @@ SLearner <- R6::R6Class(
 				expr = {
 					settings <- self$getSettings()
 					validateLearnerSettings(cateSettings = settings)
-					validateCateData(
+					validatePlceData(
 						data = data,
 						purpose = "training",
 						outcomeId = settings$outcomeId
@@ -120,7 +120,7 @@ SLearner <- R6::R6Class(
 			tryCatch(
 				expr = {
 					validateFittedState(isFitted = self$isFitted())
-					validateCateData(data = data, purpose = "prediction")
+					validatePlceData(data = data, purpose = "prediction")
 					validateOutcomeModelPredictionPopulation(
 						data = data,
 						population = population
@@ -211,7 +211,7 @@ TLearner <- R6::R6Class(
 				expr = {
 					settings <- self$getSettings()
 					validateLearnerSettings(cateSettings = settings)
-					validateCateData(
+					validatePlceData(
 						data = data,
 						purpose = "training",
 						outcomeId = settings$outcomeId
@@ -287,7 +287,7 @@ TLearner <- R6::R6Class(
 			tryCatch(
 				expr = {
 					validateFittedState(isFitted = self$isFitted())
-					validateCateData(data = data, purpose = "prediction")
+					validatePlceData(data = data, purpose = "prediction")
 					validateOutcomeModelPredictionPopulation(
 						data = data,
 						population = population

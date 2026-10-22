@@ -8,6 +8,9 @@
 *.sqlite
 *.duckdb
 *.andromeda
+*.Rcheck
+*.tar.gz
+test.R
 renv/library/
 renv/staging/
 renv/sandbox/

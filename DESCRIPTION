@@ -1,9 +1,9 @@
-Package: OmopCate
+Package: PatientLevelCausalEffect
 Type: Package
 Title: Conditional Treatment Effects from OMOP Data
 Version: 0.0.0.9000
-Authors@R: person("OmopCate", "Contributors", role = c("aut", "cre"),
-    email = "omopcate@example.org")
+Authors@R: person("PatientLevelCausalEffect", "Contributors", role = c("aut", "cre"),
+    email = "patientlevelcausaleffect@example.org")
 Description: Extracts OMOP cohort data and supports conditional treatment
     effect analyses using HADES data structures.
 License: MIT + file LICENSE
@@ -13,6 +13,7 @@ Depends: R (>= 4.3.0)
 Imports:
     Andromeda,
     DatabaseConnector,
+    DBI,
     dplyr,
     FeatureExtraction,
     glmnet,
@@ -25,12 +26,12 @@ Imports:
     rlang,
     SqlRender,
     stringr,
-    tibble,
     withr
 Suggests:
     devtools,
     renv,
     roxygen2,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    tibble
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.0

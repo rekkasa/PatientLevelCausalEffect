@@ -1,7 +1,7 @@
 makeTreatmentCovariateData <- function(treatment = c(1L, 0L)) {
 	population <- makePopulation()
 	population$treatment <- treatment
-	OmopCate:::newCateData(
+	PatientLevelCausalEffect:::newPlceData(
 		covariateData = makeCovariateData(),
 		population = population,
 		outcomes = makeOutcomes(),
@@ -16,7 +16,7 @@ makeExtendedTreatmentCovariateData <- function() {
 	covariateRef$collisions <- numeric(nrow(covariateRef))
 	covariateData$covariateRef <- covariateRef
 	population <- makePopulation()
-	OmopCate:::newCateData(
+	PatientLevelCausalEffect:::newPlceData(
 		covariateData = covariateData,
 		population = population,
 		outcomes = makeOutcomes(),
@@ -28,7 +28,7 @@ makeBackedTreatmentCovariateData <- function() {
 	covariateData <- makeCovariateData()
 	covariateData$population <- makePopulation()
 	covariateData$outcomes <- makeOutcomes()
-	OmopCate:::newCateData(
+	PatientLevelCausalEffect:::newPlceData(
 		covariateData = covariateData,
 		population = covariateData$population,
 		outcomes = covariateData$outcomes,
@@ -68,7 +68,7 @@ expectTreatmentCovariateRollback <- function(failureIndex) {
 	)
 
 	testthat::expect_error(
-		object = OmopCate:::addTreatmentAsCovariate(data = cateData),
+		object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData),
 		regexp = "simulated write failure"
 	)
 	testthat::expect_identical(
@@ -90,7 +90,7 @@ testthat::test_that(
 		originalSettings <- cateData@studySettings
 		originalMetadata <- attr(cateData, "metaData")
 
-		result <- OmopCate:::addTreatmentAsCovariate(data = cateData)
+		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 		tables <- collectTreatmentTables(data = result)
 		treatmentRows <- tables$covariates[
@@ -100,7 +100,7 @@ testthat::test_that(
 		]
 		rownames(treatmentRows) <- NULL
 
-		testthat::expect_s4_class(object = result, class = "CateData")
+		testthat::expect_s4_class(object = result, class = "PlceData")
 		testthat::expect_false(object = identical(result, cateData))
 		testthat::expect_equal(
 			object = treatmentRows,
@@ -170,7 +170,7 @@ testthat::test_that(
 		cateData <- makeExtendedTreatmentCovariateData()
 		withr::defer(expr = Andromeda::close(cateData))
 
-		result <- OmopCate:::addTreatmentAsCovariate(data = cateData)
+		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 		covariateRef <- collectTreatmentTables(data = result)$covariateRef
 		treatmentRow <- covariateRef[
@@ -202,16 +202,16 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "copyCateData preserves backed slots and metadata",
+	desc = "copyPlceData preserves backed slots and metadata",
 	code = {
 		cateData <- makeBackedTreatmentCovariateData()
 		withr::defer(expr = Andromeda::close(cateData))
 		attr(cateData, "metaData") <- list(source = "test")
 
-		result <- OmopCate:::copyCateData(data = cateData)
+		result <- PatientLevelCausalEffect:::copyPlceData(data = cateData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 
-		testthat::expect_s4_class(object = result, class = "CateData")
+		testthat::expect_s4_class(object = result, class = "PlceData")
 		testthat::expect_identical(
 			object = dplyr::collect(result@population),
 			expected = dplyr::collect(cateData@population)
@@ -236,7 +236,7 @@ testthat::test_that(
 	code = {
 		allZeroData <- makeTreatmentCovariateData(treatment = c(0L, 0L))
 		withr::defer(expr = Andromeda::close(allZeroData))
-		allZeroResult <- OmopCate:::addTreatmentAsCovariate(data = allZeroData)
+		allZeroResult <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = allZeroData)
 		withr::defer(
 			expr = Andromeda::close(allZeroResult),
 			priority = "last"
@@ -253,7 +253,7 @@ testthat::test_that(
 
 		allOneData <- makeTreatmentCovariateData(treatment = c(1L, 1L))
 		withr::defer(expr = Andromeda::close(allOneData))
-		allOneResult <- OmopCate:::addTreatmentAsCovariate(data = allOneData)
+		allOneResult <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = allOneData)
 		withr::defer(
 			expr = Andromeda::close(allOneResult),
 			priority = "last"
@@ -281,7 +281,7 @@ testthat::test_that(
 		population$treatment <- c(0L, 1L)
 		cateData@population <- population
 
-		result <- OmopCate:::addTreatmentAsCovariate(data = cateData)
+		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 		covariates <- collectTreatmentTables(data = result)$covariates
 		treatmentRows <- covariates[
@@ -297,8 +297,8 @@ testthat::test_that(
 	desc = "addTreatmentAsCovariate rejects invalid input without mutation",
 	code = {
 		testthat::expect_error(
-			object = OmopCate:::addTreatmentAsCovariate(data = data.frame()),
-			regexp = "CateData"
+			object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = data.frame()),
+			regexp = "PlceData"
 		)
 
 		invalidCases <- list(
@@ -331,7 +331,7 @@ testthat::test_that(
 			cateData <- invalidCase(cateData)
 			originalTables <- collectTreatmentTables(data = cateData)
 			testthat::expect_error(
-				object = OmopCate:::addTreatmentAsCovariate(data = cateData)
+				object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
 			)
 			testthat::expect_identical(
 				object = collectTreatmentTables(data = cateData),
@@ -342,7 +342,7 @@ testthat::test_that(
 		closedData <- makeTreatmentCovariateData()
 		Andromeda::close(closedData)
 		testthat::expect_error(
-			object = OmopCate:::addTreatmentAsCovariate(data = closedData)
+			object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = closedData)
 		)
 	}
 )
@@ -415,7 +415,7 @@ testthat::test_that(
 			cateData <- collisionCase(cateData)
 			originalTables <- collectTreatmentTables(data = cateData)
 			testthat::expect_error(
-				object = OmopCate:::addTreatmentAsCovariate(data = cateData),
+				object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData),
 				regexp = "Treatment covariate metadata or identifiers already exist"
 			)
 			testthat::expect_identical(
@@ -432,12 +432,12 @@ testthat::test_that(
 		cateData <- makeTreatmentCovariateData()
 		withr::defer(expr = Andromeda::close(cateData))
 		originalInputTables <- collectTreatmentTables(data = cateData)
-		result <- OmopCate:::addTreatmentAsCovariate(data = cateData)
+		result <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
 		withr::defer(expr = Andromeda::close(result), priority = "last")
 		originalTables <- collectTreatmentTables(data = result)
 
 		testthat::expect_error(
-			object = OmopCate:::addTreatmentAsCovariate(data = result),
+			object = PatientLevelCausalEffect:::addTreatmentAsCovariate(data = result),
 			regexp = "Treatment covariate metadata or identifiers already exist"
 		)
 		testthat::expect_identical(
@@ -465,16 +465,16 @@ testthat::test_that(
 	code = {
 		cateData <- makeTreatmentCovariateData()
 		withr::defer(expr = Andromeda::close(cateData))
-		preparedData <- OmopCate:::addTreatmentAsCovariate(data = cateData)
+		preparedData <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
 		withr::defer(expr = Andromeda::close(preparedData), priority = "last")
 		originalPopulation <- dplyr::collect(preparedData@population)
 		originalTables <- collectTreatmentTables(data = preparedData)
 
-		comparatorData <- OmopCate:::setTreatment(
+		comparatorData <- PatientLevelCausalEffect:::setTreatment(
 			data = preparedData,
 			setTo = 0L
 		)
-		targetData <- OmopCate:::setTreatment(data = preparedData, setTo = 1L)
+		targetData <- PatientLevelCausalEffect:::setTreatment(data = preparedData, setTo = 1L)
 		withr::defer(expr = Andromeda::close(comparatorData), priority = "last")
 		withr::defer(expr = Andromeda::close(targetData), priority = "last")
 		testthat::expect_false(object = identical(comparatorData, preparedData))
@@ -517,14 +517,14 @@ testthat::test_that(
 			expected = originalTables
 		)
 		testthat::expect_error(
-			object = OmopCate:::setTreatment(data = preparedData, setTo = 2L),
+			object = PatientLevelCausalEffect:::setTreatment(data = preparedData, setTo = 2L),
 			regexp = "setTo"
 		)
 		testthat::expect_error(
-			object = OmopCate:::setTreatment(data = cateData, setTo = 0L),
+			object = PatientLevelCausalEffect:::setTreatment(data = cateData, setTo = 0L),
 			regexp = "canonical Treatment"
 		)
-		malformedData <- OmopCate:::copyCateData(data = preparedData)
+		malformedData <- PatientLevelCausalEffect:::copyPlceData(data = preparedData)
 		withr::defer(expr = Andromeda::close(malformedData), priority = "last")
 		malformedCovariates <- dplyr::collect(malformedData$covariates)
 		malformedCovariates$covariateValue[
@@ -532,7 +532,7 @@ testthat::test_that(
 		] <- 2
 		malformedData$covariates <- malformedCovariates
 		testthat::expect_error(
-			object = OmopCate:::setTreatment(data = malformedData, setTo = 0L),
+			object = PatientLevelCausalEffect:::setTreatment(data = malformedData, setTo = 0L),
 			regexp = "canonical sparse"
 		)
 	}
@@ -543,7 +543,7 @@ testthat::test_that(
 	code = {
 		cateData <- makeTreatmentCovariateData()
 		withr::defer(expr = Andromeda::close(cateData))
-		preparedData <- OmopCate:::addTreatmentAsCovariate(data = cateData)
+		preparedData <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = cateData)
 		withr::defer(expr = Andromeda::close(preparedData), priority = "last")
 		originalTables <- collectTreatmentTables(data = preparedData)
 		originalCopyAndromeda <- Andromeda::copyAndromeda
@@ -560,7 +560,7 @@ testthat::test_that(
 		)
 
 		testthat::expect_error(
-			object = OmopCate:::setTreatment(data = preparedData, setTo = 1L),
+			object = PatientLevelCausalEffect:::setTreatment(data = preparedData, setTo = 1L),
 			regexp = "simulated counterfactual write failure"
 		)
 		testthat::expect_identical(

@@ -30,14 +30,14 @@ preserved.
   internal functions, variables, and event-field keys; use explicit package
   namespaces, native `|>`, named arguments one per line, and an 80-character
   line limit.
-- **Logging ownership**: OmopCate emits messages through the caller's current
+- **Logging ownership**: PatientLevelCausalEffect emits messages through the caller's current
   ParallelLogger configuration and never creates appenders, changes thresholds,
   or writes a logging destination itself.
 
 ## File Layout
 
 ```text
-OmopCate/
+PatientLevelCausalEffect/
 ├── R/
 │   └── validation-logging.R                  (modify)
 ├── tests/
@@ -81,7 +81,7 @@ Args:
 - `level` (`character(1)`): selects the caller-configured ParallelLogger level
   function used to emit the event.
 - `event` (`character(1)`): nonempty dotted snake-case operational event name
-  rendered after `OmopCate event=`.
+  rendered after `PatientLevelCausalEffect event=`.
 - `fields` (`named list`, default `list()`): scalar, non-sensitive operational
   metadata rendered in name-sorted order. Permitted keys are `learner_type`,
   `outcome_id`, `stage`, `row_count`, `feature_count`, `outcome_count`, and
@@ -109,7 +109,7 @@ Worked Examples:
    `log_cate_event(level = "info", event = "extraction.started", fields =
    list(stage = "database", outcome_count = 2L))` -> `invisible(NULL)`, and the
    logger receives exactly
-   `"OmopCate event=extraction.started outcome_count=2 stage=database"`.
+   `"PatientLevelCausalEffect event=extraction.started outcome_count=2 stage=database"`.
 2. `log_cate_event(level = "info", event = "extraction.started", fields =
    list(connection_details = "secret"))` -> error
    `event and fields must be valid operational metadata.`

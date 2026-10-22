@@ -1,10 +1,10 @@
-#' Convert `CateData` covariates to a sparse matrix
+#' Convert `PlceData` covariates to a sparse matrix
 #'
 #' @description
-#' Converts non-temporal, non-aggregated COO covariates in a `CateData` object
+#' Converts non-temporal, non-aggregated COO covariates in a `PlceData` object
 #' to a column-compressed sparse matrix.
 #'
-#' @param data An open, valid `CateData` object.
+#' @param data An open, valid `PlceData` object.
 #' @param population Optional ordered data frame of unique `rowId` values from
 #'   `data`. When `NULL`, all rows in `data@population` are used.
 #'
@@ -24,7 +24,7 @@
 #' }
 #' @export
 toSparseMatrix <- function(data, population = NULL) {
-	validateCateData(data = data, purpose = "prediction")
+	validatePlceData(data = data, purpose = "prediction")
 	if (FeatureExtraction::isTemporalCovariateData(data) ||
 		FeatureExtraction::isAggregatedCovariateData(data)) {
 		rlang::abort("data must contain non-temporal, non-aggregated covariates.")

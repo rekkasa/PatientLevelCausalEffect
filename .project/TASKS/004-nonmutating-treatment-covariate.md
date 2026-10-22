@@ -5,12 +5,12 @@
 ## Objective
 
 Change internal `addTreatmentAsCovariate()` so it preserves the caller-owned
-`CateData` object and returns an independently backed copy containing the
+`PlceData` object and returns an independently backed copy containing the
 treatment covariate and metadata.
 
 ## Implementation
 
-- Add internal `copyCateData()` support in `R/CateDataClass.R`.
+- Add internal `copyPlceData()` support in `R/PlceDataClass.R`.
 - Copy the complete Andromeda store with `Andromeda::copyAndromeda()`.
 - Preserve population, outcomes, study settings, and object-level metadata.
 - Close partially constructed copies on failure.
@@ -20,8 +20,8 @@ treatment covariate and metadata.
 
 ## Contract
 
-- `addTreatmentAsCovariate(data)` accepts an open valid `CateData` object.
-- It returns a new open `CateData` backed by an independent store.
+- `addTreatmentAsCovariate(data)` accepts an open valid `PlceData` object.
+- It returns a new open `PlceData` backed by an independent store.
 - The returned object contains the treatment covariate with ID `999`, analysis
   ID `999`, and name `"Treatment"`.
 - Existing validation, collision checks, sparse encoding, and transaction
@@ -30,9 +30,9 @@ treatment covariate and metadata.
 
 ## Authorized Files
 
-- `R/CateDataClass.R`
+- `R/PlceDataClass.R`
 - `R/TreatmentCovariate.R`
-- `tests/testthat/test-cate-data.R`
+- `tests/testthat/test-plce-data.R`
 - `tests/testthat/test-treatment-covariate.R`
 - `.project/docs/specs/003-add-treatment-as-covariate.md`
 - `.project/TASKS/003-add-treatment-as-covariate.md`

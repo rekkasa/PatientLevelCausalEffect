@@ -1,11 +1,11 @@
 testthat::test_that(
-	desc = "newCateData preserves numeric identifiers through Andromeda",
+	desc = "newPlceData preserves numeric identifiers through Andromeda",
 	code = {
 		covariateData <- makeCovariateData()
 		withr::defer(expr = Andromeda::close(covariateData))
 		population <- makePopulation()
 		outcomes <- makeOutcomes()
-		cateData <- OmopCate:::newCateData(
+		cateData <- PatientLevelCausalEffect:::newPlceData(
 			covariateData = covariateData,
 			population = population,
 			outcomes = outcomes,
@@ -14,7 +14,7 @@ testthat::test_that(
 
 		testthat::expect_s4_class(
 			object = cateData,
-			class = "CateData"
+			class = "PlceData"
 		)
 		testthat::expect_s4_class(
 			object = cateData,
@@ -36,7 +36,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "newCateData rejects malformed numeric identifiers",
+	desc = "newPlceData rejects malformed numeric identifiers",
 	code = {
 		invalidValues <- list(NA_real_, 1.5, Inf)
 		purrr::walk(
@@ -46,7 +46,7 @@ testthat::test_that(
 				population <- makePopulation()
 				population$rowId[1] <- value
 				testthat::expect_error(
-					object = OmopCate:::newCateData(
+					object = PatientLevelCausalEffect:::newPlceData(
 						covariateData = covariateData,
 						population = population,
 						outcomes = makeOutcomes(),
@@ -60,7 +60,7 @@ testthat::test_that(
 		population <- makePopulation()
 		population$subjectId <- bit64::as.integer64(c(101, 102))
 		testthat::expect_error(
-			object = OmopCate:::newCateData(
+			object = PatientLevelCausalEffect:::newPlceData(
 				covariateData = covariateData,
 				population = population,
 				outcomes = makeOutcomes(),
@@ -72,14 +72,14 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "newCateData enforces identifier domains and treatment coding",
+	desc = "newPlceData enforces identifier domains and treatment coding",
 	code = {
 		duplicatePopulation <- dplyr::bind_rows(
 			makePopulation(),
 			makePopulation()[1, ]
 		)
 		testthat::expect_error(
-			object = OmopCate:::newCateData(
+			object = PatientLevelCausalEffect:::newPlceData(
 				covariateData = makeCovariateData(),
 				population = duplicatePopulation,
 				outcomes = makeOutcomes(),
@@ -90,7 +90,7 @@ testthat::test_that(
 		invalidTreatment <- makePopulation()
 		invalidTreatment$treatment[1] <- 2L
 		testthat::expect_error(
-			object = OmopCate:::newCateData(
+			object = PatientLevelCausalEffect:::newPlceData(
 				covariateData = makeCovariateData(),
 				population = invalidTreatment,
 				outcomes = makeOutcomes(),
@@ -101,7 +101,7 @@ testthat::test_that(
 		invalidOutcomes <- makeOutcomes()
 		invalidOutcomes$outcomeId <- 99
 		testthat::expect_error(
-			object = OmopCate:::newCateData(
+			object = PatientLevelCausalEffect:::newPlceData(
 				covariateData = makeCovariateData(),
 				population = makePopulation(),
 				outcomes = invalidOutcomes,
@@ -112,7 +112,7 @@ testthat::test_that(
 		invalidOutcomeRows <- makeOutcomes()
 		invalidOutcomeRows$rowId <- 99
 		testthat::expect_error(
-			object = OmopCate:::newCateData(
+			object = PatientLevelCausalEffect:::newPlceData(
 				covariateData = makeCovariateData(),
 				population = makePopulation(),
 				outcomes = invalidOutcomeRows,
@@ -125,7 +125,7 @@ testthat::test_that(
 		invalidCovariateRows$rowId <- c(1, 99)
 		invalidCovariates$covariates <- invalidCovariateRows
 		testthat::expect_error(
-			object = OmopCate:::newCateData(
+			object = PatientLevelCausalEffect:::newPlceData(
 				covariateData = invalidCovariates,
 				population = makePopulation(),
 				outcomes = makeOutcomes(),
@@ -137,7 +137,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "newCateData closes a partial store after contract failure",
+	desc = "newPlceData closes a partial store after contract failure",
 	code = {
 		closedState <- new.env(parent = emptyenv())
 		closedState$value <- FALSE
@@ -148,7 +148,7 @@ testthat::test_that(
 			.package = "Andromeda"
 		)
 		testthat::expect_error(
-			object = OmopCate:::newCateData(
+			object = PatientLevelCausalEffect:::newPlceData(
 				covariateData = makeCovariateData(),
 				population = makePopulation()[, -1],
 				outcomes = makeOutcomes(),

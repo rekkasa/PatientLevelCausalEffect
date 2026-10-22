@@ -37,7 +37,7 @@ Existing and available:
 
 - `TLearner`, `MetaLearner`, and `TLearnerSettings`
 - `validateLearnerSettings()`
-- `validateCateData()`
+- `validatePlceData()`
 - `validatePlpOutputDirectory()`
 - `deriveTrainingPopulation()`
 - `validateTreatmentArmOutcomes()`
@@ -54,7 +54,7 @@ is required.
 ## Authorized files
 
 ```text
-OmopCate/
+PatientLevelCausalEffect/
 |- R/
 |  |- LearnerBoundary.R              (modify)
 |  `- TreatmentCovariate.R           (modify)
@@ -74,7 +74,7 @@ a `NAMESPACE` change because `createCateLearner()` is already exported.
 
 **Responsibility:** Centralize the existing validation that forbids collision
 with the reserved sparse treatment covariate and its metadata, without copying,
-mutating, or closing a `CateData` object.
+mutating, or closing a `PlceData` object.
 
 **Internal helper:**
 
@@ -83,7 +83,7 @@ mutating, or closing a `CateData` object.
 - **Purpose:** Reject data containing reserved treatment covariate values,
   references, analysis references, or canonical treatment names.
 - **Args:**
-  - `data` (`CateData`): Open data whose general `CateData` validity has
+  - `data` (`PlceData`): Open data whose general `PlceData` validity has
     already been checked by the caller.
 - **Returns:** `NULL` invisibly after successful validation.
 - **Errors:** Abort when required covariate tables lack their required columns,
@@ -100,12 +100,12 @@ mutating, or closing a `CateData` object.
   ```
 
 Modify `addTreatmentAsCovariate()` to call this helper after its current
-`CateData` and FeatureExtraction-shape validation and before making its working
+`PlceData` and FeatureExtraction-shape validation and before making its working
 copy. Preserve its existing error text and behavior. The helper must not call
-`addTreatmentAsCovariate()`, `copyCateData()`, or any write or close operation.
+`addTreatmentAsCovariate()`, `copyPlceData()`, or any write or close operation.
 
 **Dependencies:** `collectTable()`, `validateTreatmentColumns()`, and the
-existing `CateData` validation contract.
+existing `PlceData` validation contract.
 
 ### `R/LearnerBoundary.R` - Modify
 
@@ -124,7 +124,7 @@ Extend `TLearner` with four private fields, all initialized to `NULL`:
 - **Purpose:** Fit and persist target- and comparator-arm binary PLP outcome
   models using the configured outcome and separate settings.
 - **Args:**
-  - `data` (`CateData`): Open, valid training data containing both treatment
+  - `data` (`PlceData`): Open, valid training data containing both treatment
     arms and the configured outcome. It must not already contain reserved
     treatment feature values or metadata.
   - `outputDirectory` (`character`, length 1): New or empty T-learner run
@@ -165,7 +165,7 @@ Extend `TLearner` with four private fields, all initialized to `NULL`:
 Use local variables for every newly constructed adapter and raw model. Do not
 assign private fields until both `savePlpModel()` calls succeed. Invoke
 `PlpOutcomeModel$fit()` with the original `data`; do not add a treatment
-covariate or create a temporary `CateData` copy.
+covariate or create a temporary `PlceData` copy.
 
 The target and comparator fit paths are exactly:
 
@@ -202,7 +202,7 @@ claims that T-learner fitting is unavailable. Do not add public model access,
 prediction, or a standalone T-learner fitting function.
 
 **Dependencies:** `TLearner`, `validateLearnerSettings()`,
-`validateCateData()`, `validateNoTreatmentCovariate()`,
+`validatePlceData()`, `validateNoTreatmentCovariate()`,
 `validatePlpOutputDirectory()`, `deriveTrainingPopulation()`,
 `validateTreatmentArmOutcomes()`, `PlpOutcomeModel`,
 `PatientLevelPrediction::savePlpModel()`, and the existing safe logging
@@ -211,13 +211,13 @@ wrapper.
 ### `tests/testthat/test-t-learner.R` - New
 
 **Responsibility:** Test the observable T-learner fitting and fitted-state
-contract with isolated `CateData` fixtures and mocked PLP operations.
+contract with isolated `PlceData` fixtures and mocked PLP operations.
 
 Create local test helpers in this file rather than relying on helper functions
 from another test file:
 
 - binary `"modelSettings"` constructor;
-- a four-row `CateData` fixture with two rows per arm and one outcome and one
+- a four-row `PlceData` fixture with two rows per arm and one outcome and one
   non-outcome per arm;
 - a mock train-data constructor compatible with the existing mocked
   `splitData()` shape.
@@ -257,7 +257,7 @@ tests in this file.
 - Preserve the existing R6 learner factory and public API.
 - Keep raw PLP models and adapters private; do not expose getters.
 - Do not call `addTreatmentAsCovariate()` from `TLearner$fit()`.
-- Do not mutate or close caller-owned `CateData`.
+- Do not mutate or close caller-owned `PlceData`.
 - Validate both arm-specific outcome distributions before constructing or
   fitting either adapter.
 - Use separate local adapters and raw-model variables, then replace all private
@@ -273,7 +273,7 @@ tests in this file.
 ## Data flow
 
 ```text
-configured TLearner settings + CateData
+configured TLearner settings + PlceData
                 |
                 v
 validate settings, data, absent treatment feature, and output directory
@@ -308,7 +308,7 @@ target/                            comparator/
 - Failed refits preserve the last complete in-memory model pair.
 - Reserved treatment identifiers and metadata are rejected without adding a
   treatment feature.
-- Caller-owned `CateData` is unchanged and remains open.
+- Caller-owned `PlceData` is unchanged and remains open.
 - Fitting lifecycle events are safe and sanitized.
 - Existing package tests continue to pass.
 

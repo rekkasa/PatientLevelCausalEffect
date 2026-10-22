@@ -33,15 +33,15 @@ makeGlmnetFixture <- function(covariateIds = c(101, 102)) {
 		rowId = rowIds[labels == 1L], outcomeId = 30,
 		outcomeDate = as.Date("2020-01-06"), daysToEvent = 5L
 	)
-	data <- OmopCate:::newCateData(
+	data <- PatientLevelCausalEffect:::newPlceData(
 		covariateData = covariateData, population = population, outcomes = outcomes,
-		studySettings = OmopCate::createCateStudySettings(
+		studySettings = PatientLevelCausalEffect::createCateStudySettings(
 			targetId = 10L, comparatorId = 20L, outcomeIds = 30L, riskWindowEnd = 14L
 		)
 	)
 	list(
 		data = data,
-		population = OmopCate:::deriveTrainingPopulation(data = data, outcomeId = 30L),
+		population = PatientLevelCausalEffect:::deriveTrainingPopulation(data = data, outcomeId = 30L),
 		response = data.frame(rowId = rowIds, value = 3 + 2 * x1 - x2 + cos(rowIds))
 	)
 }
@@ -53,19 +53,19 @@ glmnetTestDirectory <- function(envir = parent.frame()) {
 }
 
 testthat::test_that(desc = "glmnet construction validates settings and unfitted state", code = {
-	settings <- OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.02)
-	model <- OmopCate:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
+	settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.02)
+	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
 	testthat::expect_false(model$isFitted())
 	testthat::expect_identical(object = model$getSettings(), expected = settings)
 	testthat::expect_error(
-		object = OmopCate:::GlmnetOutcomeModel$new(outcomeModelSettings = list()),
+		object = PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = list()),
 		regexp = "outcomeModelSettings"
 	)
-	plpSettings <- OmopCate:::createPlpOutcomeModelSettings(
+	plpSettings <- PatientLevelCausalEffect:::createPlpOutcomeModelSettings(
 		modelSettings = structure(.Data = list(), class = "modelSettings")
 	)
 	testthat::expect_error(
-		object = OmopCate:::GlmnetOutcomeModel$new(outcomeModelSettings = plpSettings),
+		object = PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = plpSettings),
 		regexp = "GlmnetOutcomeModelSettings"
 	)
 	fixture <- makeGlmnetFixture()
@@ -80,11 +80,11 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
 	originalPopulation <- fixture$population
-	originalCovariates <- OmopCate:::collectTable(fixture$data$covariates)
-	originalRef <- OmopCate:::collectTable(fixture$data$covariateRef)
+	originalCovariates <- PatientLevelCausalEffect:::collectTable(fixture$data$covariates)
+	originalRef <- PatientLevelCausalEffect:::collectTable(fixture$data$covariateRef)
 	for (outcomeType in c("binary", "continuous")) {
 		for (useCv in c(FALSE, TRUE)) {
-			settings <- OmopCate:::createGlmnetOutcomeModelSettings(
+			settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
 				outcomeType = outcomeType, alpha = 0.5,
 				lambda = if (useCv) {
 					NULL
@@ -92,7 +92,7 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 					0.02
 				}, nfolds = 3L, seed = 19L
 			)
-			model <- OmopCate:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
+			model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
 			path <- glmnetTestDirectory()
 			response <- if (outcomeType == "continuous") {
 				fixture$response[96:1, ]
@@ -132,7 +132,7 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 			)
 			predictionPopulation <- fixture$population[c(81, 4, 72, 15, 2), "rowId", drop = FALSE]
 			predictions <- model$predict(data = fixture$data, population = predictionPopulation)
-			x <- OmopCate::toSparseMatrix(
+			x <- PatientLevelCausalEffect::toSparseMatrix(
 				data = fixture$data, population = predictionPopulation
 			)$dataMatrix
 			colnames(x) <- c("101", "102")
@@ -150,7 +150,7 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 				object = predictions, expected = allPredictions[c(81, 4, 72, 15, 2)]
 			)
 			if (useCv) {
-				repeated <- OmopCate:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
+				repeated <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
 				repeatedFit <- repeated$fit(
 					data = fixture$data, population = fixture$population,
 					response = response, outputDirectory = glmnetTestDirectory()
@@ -173,7 +173,7 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 	}
 	testthat::expect_identical(object = fixture$population, expected = originalPopulation)
 	testthat::expect_identical(
-		object = OmopCate:::collectTable(fixture$data$covariates), expected = originalCovariates
+		object = PatientLevelCausalEffect:::collectTable(fixture$data$covariates), expected = originalCovariates
 	)
 })
 
@@ -195,7 +195,7 @@ testthat::test_that(desc = "glmnet forwards sparse matrices, keyed responses and
 		.package = "glmnet"
 	)
 	for (useCv in c(FALSE, TRUE)) {
-		settings <- OmopCate:::createGlmnetOutcomeModelSettings(
+		settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
 			outcomeType = "continuous", alpha = 0.3,
 			lambda = if (useCv) {
 				NULL
@@ -203,7 +203,7 @@ testthat::test_that(desc = "glmnet forwards sparse matrices, keyed responses and
 				0.04
 			}, nfolds = 4L, seed = 23L
 		)
-		model <- OmopCate:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
+		model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
 		population <- fixture$population[96:1, "rowId", drop = FALSE]
 		model$fit(
 			data = fixture$data, population = population,
@@ -225,7 +225,7 @@ testthat::test_that(desc = "glmnet forwards sparse matrices, keyed responses and
 			testthat::expect_identical(object = arguments$type.measure, expected = "deviance")
 			testthat::expect_identical(
 				object = arguments$foldid,
-				expected = OmopCate:::createGlmnetFolds(y = arguments$y, settings = settings)
+				expected = PatientLevelCausalEffect:::createGlmnetFolds(y = arguments$y, settings = settings)
 			)
 		} else {
 			testthat::expect_identical(object = arguments$lambda, expected = 0.04)
@@ -236,8 +236,8 @@ testthat::test_that(desc = "glmnet forwards sparse matrices, keyed responses and
 testthat::test_that(desc = "continuous responses require exact unique keys and finite plain values", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
-	model <- OmopCate:::GlmnetOutcomeModel$new(
-		outcomeModelSettings = OmopCate:::createGlmnetOutcomeModelSettings(
+	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+		outcomeModelSettings = PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
 			outcomeType = "continuous", lambda = 0.02
 		)
 	)
@@ -269,8 +269,8 @@ testthat::test_that(desc = "continuous responses require exact unique keys and f
 testthat::test_that(desc = "binary fitting rejects responses and invalid labels before writing", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
-	model <- OmopCate:::GlmnetOutcomeModel$new(
-		outcomeModelSettings = OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.02)
+	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+		outcomeModelSettings = PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.02)
 	)
 	testthat::expect_error(object = model$fit(
 		data = fixture$data, population = fixture$population,
@@ -297,7 +297,7 @@ testthat::test_that(desc = "CV folds are stratified balanced deterministic and p
 	withr::local_seed(seed = 101L)
 	rngBefore <- .Random.seed
 	for (outcomeType in c("binary", "continuous")) {
-		settings <- OmopCate:::createGlmnetOutcomeModelSettings(
+		settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
 			outcomeType = outcomeType, nfolds = 5L, seed = 23L
 		)
 		y <- if (outcomeType == "binary") {
@@ -305,10 +305,10 @@ testthat::test_that(desc = "CV folds are stratified balanced deterministic and p
 		} else {
 			seq_len(96L)
 		}
-		folds <- OmopCate:::createGlmnetFolds(y = y, settings = settings)
+		folds <- PatientLevelCausalEffect:::createGlmnetFolds(y = y, settings = settings)
 		testthat::expect_identical(object = .Random.seed, expected = rngBefore)
 		testthat::expect_identical(
-			object = folds, expected = OmopCate:::createGlmnetFolds(y = y, settings = settings)
+			object = folds, expected = PatientLevelCausalEffect:::createGlmnetFolds(y = y, settings = settings)
 		)
 		testthat::expect_setequal(object = folds, expected = seq_len(5L))
 		groups <- if (outcomeType == "binary") {
@@ -322,21 +322,21 @@ testthat::test_that(desc = "CV folds are stratified balanced deterministic and p
 			testthat::expect_true(all(sizes > 0L))
 		}
 		testthat::expect_error(
-			object = OmopCate:::createGlmnetFolds(y = c(0, 0, 1, 1), settings = settings),
+			object = PatientLevelCausalEffect:::createGlmnetFolds(y = c(0, 0, 1, 1), settings = settings),
 			regexp = "Insufficient rows"
 		)
 	}
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
-	settings <- OmopCate:::createGlmnetOutcomeModelSettings(nfolds = 60L)
-	model <- OmopCate:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
+	settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(nfolds = 60L)
+	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
 	path <- glmnetTestDirectory()
 	testthat::expect_error(object = model$fit(
 		data = fixture$data, population = fixture$population, outputDirectory = path
 	), regexp = "Insufficient rows")
 	testthat::expect_false(dir.exists(path))
 	settings$lambda <- 0.02
-	model <- OmopCate:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
+	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
 	testthat::expect_s3_class(object = model$fit(
 		data = fixture$data, population = fixture$population, outputDirectory = path
 	), class = "glmnet")
@@ -345,8 +345,8 @@ testthat::test_that(desc = "CV folds are stratified balanced deterministic and p
 testthat::test_that(desc = "prediction validates row keys and rejects changed feature schemas", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
-	model <- OmopCate:::GlmnetOutcomeModel$new(
-		outcomeModelSettings = OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.02)
+	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+		outcomeModelSettings = PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.02)
 	)
 	model$fit(
 		data = fixture$data, population = fixture$population,
@@ -359,7 +359,7 @@ testthat::test_that(desc = "prediction validates row keys and rejects changed fe
 			regexp = "population|rowId"
 		)
 	}
-	originalRef <- OmopCate:::collectTable(fixture$data$covariateRef)
+	originalRef <- PatientLevelCausalEffect:::collectTable(fixture$data$covariateRef)
 	for (ids in list(101, c(101, 102, 103), c(101, 103))) {
 		fixture$data[["covariateRef"]] <- data.frame(covariateId = ids)
 		testthat::expect_error(
@@ -380,8 +380,8 @@ testthat::test_that(desc = "prediction validates row keys and rejects changed fe
 testthat::test_that(desc = "fit and save failures preserve previous fitted state and original errors", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
-	settings <- OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.02)
-	model <- OmopCate:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
+	settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.02)
+	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
 	path <- glmnetTestDirectory()
 	model$fit(data = fixture$data, population = fixture$population, outputDirectory = path)
 	before <- model$predict(data = fixture$data, population = fixture$population)
@@ -399,7 +399,7 @@ testthat::test_that(desc = "fit and save failures preserve previous fitted state
 			events <<- c(events, event)
 			stop("logging unavailable")
 		},
-		.package = "OmopCate"
+		.package = "PatientLevelCausalEffect"
 	)
 	realGlmnet <- glmnet::glmnet
 	for (stage in c("fit", "save")) {
@@ -419,7 +419,7 @@ testthat::test_that(desc = "fit and save failures preserve previous fitted state
 					}, .package = "glmnet"
 				)
 			}
-			for (candidate in list(model, OmopCate:::GlmnetOutcomeModel$new(
+			for (candidate in list(model, PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
 				outcomeModelSettings = settings
 			))) {
 				failedPath <- glmnetTestDirectory()
@@ -451,7 +451,7 @@ testthat::test_that(desc = "fit and save failures preserve previous fitted state
 		"outcome_model.predict.started", "outcome_model.predict.completed"
 	) %in% events))
 	testthat::local_mocked_bindings(
-		toSparseMatrix = function(...) stop(failure), .package = "OmopCate"
+		toSparseMatrix = function(...) stop(failure), .package = "PatientLevelCausalEffect"
 	)
 	caught <- tryCatch(expr = model$predict(
 		data = fixture$data, population = fixture$population
@@ -463,22 +463,22 @@ testthat::test_that(desc = "fit and save failures preserve previous fitted state
 testthat::test_that(desc = "real glmnet S and T learners expose raw artifacts and ordered CATE", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
-	originalCovariates <- OmopCate:::collectTable(fixture$data$covariates)
-	originalRef <- OmopCate:::collectTable(fixture$data$covariateRef)
-	originalPopulation <- OmopCate:::collectTable(fixture$data@population)
-	originalOutcomes <- OmopCate:::collectTable(fixture$data@outcomes)
-	settings <- OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.01, alpha = 0.5)
+	originalCovariates <- PatientLevelCausalEffect:::collectTable(fixture$data$covariates)
+	originalRef <- PatientLevelCausalEffect:::collectTable(fixture$data$covariateRef)
+	originalPopulation <- PatientLevelCausalEffect:::collectTable(fixture$data@population)
+	originalOutcomes <- PatientLevelCausalEffect:::collectTable(fixture$data@outcomes)
+	settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.01, alpha = 0.5)
 	population <- fixture$population[c(92, 7, 51, 26), "rowId", drop = FALSE]
 	for (learnerType in c("S", "T")) {
 		learnerSettings <- if (learnerType == "S") {
-			OmopCate::createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = settings)
+			PatientLevelCausalEffect::createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = settings)
 		} else {
-			OmopCate::createTLearnerSettings(
+			PatientLevelCausalEffect::createTLearnerSettings(
 				outcomeId = 30L, targetOutcomeModelSettings = settings,
 				comparatorOutcomeModelSettings = settings
 			)
 		}
-		learner <- OmopCate::createCateLearner(cateSettings = learnerSettings)
+		learner <- PatientLevelCausalEffect::createCateLearner(cateSettings = learnerSettings)
 		path <- glmnetTestDirectory()
 		testthat::expect_identical(
 			object = learner$fit(data = fixture$data, outputDirectory = path), expected = learner
@@ -493,12 +493,12 @@ testthat::test_that(desc = "real glmnet S and T learners expose raw artifacts an
 			artifact <- readRDS(file = file.path(path, "model.rds"))
 			testthat::expect_s3_class(object = learner$getModel(), class = "glmnet")
 			testthat::expect_identical(object = learner$getModel(), expected = artifact$model)
-			prepared <- OmopCate:::addTreatmentAsCovariate(data = fixture$data)
+			prepared <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = fixture$data)
 			withr::defer(Andromeda::close(prepared))
 			for (arm in c(0L, 1L)) {
-				counterfactual <- OmopCate:::setTreatment(data = prepared, setTo = arm)
+				counterfactual <- PatientLevelCausalEffect:::setTreatment(data = prepared, setTo = arm)
 				withr::defer(Andromeda::close(counterfactual))
-				x <- OmopCate::toSparseMatrix(data = counterfactual, population = population)$dataMatrix
+				x <- PatientLevelCausalEffect::toSparseMatrix(data = counterfactual, population = population)$dataMatrix
 				colnames(x) <- as.character(artifact$featureSchema$covariateIds)
 				testthat::expect_equal(
 					object = result[[paste0("mu", arm)]],
@@ -510,7 +510,7 @@ testthat::test_that(desc = "real glmnet S and T learners expose raw artifacts an
 		} else {
 			raw <- learner$getModel()
 			testthat::expect_named(object = raw, expected = c("target", "comparator"))
-			x <- OmopCate::toSparseMatrix(data = fixture$data, population = population)$dataMatrix
+			x <- PatientLevelCausalEffect::toSparseMatrix(data = fixture$data, population = population)$dataMatrix
 			colnames(x) <- c("101", "102")
 			for (arm in c("target", "comparator")) {
 				artifact <- readRDS(file = file.path(path, arm, "model.rds"))
@@ -537,24 +537,24 @@ testthat::test_that(desc = "real glmnet S and T learners expose raw artifacts an
 		expected = fixture$population[c(92, 7, 51, 26), "rowId", drop = FALSE]
 	)
 	testthat::expect_identical(
-		object = OmopCate:::collectTable(fixture$data$covariates), expected = originalCovariates
+		object = PatientLevelCausalEffect:::collectTable(fixture$data$covariates), expected = originalCovariates
 	)
 	testthat::expect_identical(
-		object = OmopCate:::collectTable(fixture$data$covariateRef), expected = originalRef
+		object = PatientLevelCausalEffect:::collectTable(fixture$data$covariateRef), expected = originalRef
 	)
 	testthat::expect_identical(
-		object = OmopCate:::collectTable(fixture$data@population), expected = originalPopulation
+		object = PatientLevelCausalEffect:::collectTable(fixture$data@population), expected = originalPopulation
 	)
 	testthat::expect_identical(
-		object = OmopCate:::collectTable(fixture$data@outcomes), expected = originalOutcomes
+		object = PatientLevelCausalEffect:::collectTable(fixture$data@outcomes), expected = originalOutcomes
 	)
 })
 
 testthat::test_that(desc = "glmnet rejects invalid backend predictions and fit return values", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
-	model <- OmopCate:::GlmnetOutcomeModel$new(
-		outcomeModelSettings = OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.02)
+	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+		outcomeModelSettings = PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.02)
 	)
 	model$fit(
 		data = fixture$data, population = fixture$population,
@@ -592,8 +592,8 @@ testthat::test_that(desc = "glmnet rejects invalid backend predictions and fit r
 testthat::test_that(desc = "glmnet output paths are validated before invoking the backend", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
-	model <- OmopCate:::GlmnetOutcomeModel$new(
-		outcomeModelSettings = OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.02)
+	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+		outcomeModelSettings = PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.02)
 	)
 	filePath <- glmnetTestDirectory()
 	file.create(file = filePath)
@@ -622,7 +622,7 @@ testthat::test_that(desc = "glmnet output paths are validated before invoking th
 testthat::test_that(desc = "mixed T learners retain real glmnet and mocked PLP arm contracts", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
-	before <- OmopCate:::collectTable(fixture$data$covariates)
+	before <- PatientLevelCausalEffect:::collectTable(fixture$data$covariates)
 	plpModel <- structure(.Data = list(backend = "mock PLP"), class = "plpModel")
 	plpPopulation <- NULL
 	savedPath <- NULL
@@ -645,10 +645,10 @@ testthat::test_that(desc = "mixed T learners retain real glmnet and mocked PLP a
 		},
 		.package = "PatientLevelPrediction"
 	)
-	learner <- OmopCate::createCateLearner(cateSettings = OmopCate::createTLearnerSettings(
+	learner <- PatientLevelCausalEffect::createCateLearner(cateSettings = PatientLevelCausalEffect::createTLearnerSettings(
 		outcomeId = 30L,
-		targetOutcomeModelSettings = OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.02),
-		comparatorOutcomeModelSettings = OmopCate:::createPlpOutcomeModelSettings(
+		targetOutcomeModelSettings = PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.02),
+		comparatorOutcomeModelSettings = PatientLevelCausalEffect:::createPlpOutcomeModelSettings(
 			modelSettings = structure(.Data = list(), class = "modelSettings")
 		)
 	))
@@ -667,7 +667,7 @@ testthat::test_that(desc = "mixed T learners retain real glmnet and mocked PLP a
 	testthat::expect_true(file.exists(file.path(path, "target", "model.rds")))
 	population <- data.frame(rowId = c(89, 3, 51, 17))
 	result <- learner$predict(data = fixture$data, population = population)
-	x <- OmopCate::toSparseMatrix(data = fixture$data, population = population)$dataMatrix
+	x <- PatientLevelCausalEffect::toSparseMatrix(data = fixture$data, population = population)$dataMatrix
 	colnames(x) <- c("101", "102")
 	testthat::expect_identical(object = result$rowId, expected = population$rowId)
 	testthat::expect_equal(object = result$mu0, expected = population$rowId / 200)
@@ -676,6 +676,6 @@ testthat::test_that(desc = "mixed T learners retain real glmnet and mocked PLP a
 	)))
 	testthat::expect_identical(object = result$cate, expected = result$mu0 - result$mu1)
 	testthat::expect_identical(
-		object = OmopCate:::collectTable(fixture$data$covariates), expected = before
+		object = PatientLevelCausalEffect:::collectTable(fixture$data$covariates), expected = before
 	)
 })

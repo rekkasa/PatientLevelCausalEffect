@@ -114,7 +114,7 @@ validateFittedState <- function(isFitted) {
 	invisible(TRUE)
 }
 
-validateCateData <- function(
+validatePlceData <- function(
 	data,
 	purpose = c("training", "prediction"),
 	outcomeId = NULL,
@@ -123,13 +123,13 @@ validateCateData <- function(
 	purpose <- match.arg(purpose)
 	result <- tryCatch(
 		expr = {
-			if (!methods::is(object = data, class2 = "CateData")) {
-				rlang::abort("data must inherit from CateData.")
+			if (!methods::is(object = data, class2 = "PlceData")) {
+				rlang::abort("data must inherit from PlceData.")
 			}
 			population <- collectTable(data@population)
 			outcomes <- collectTable(data@outcomes)
 			covariates <- collectTable(data$covariates)
-			checkCateDataContract(
+			checkPlceDataContract(
 				population = data@population,
 				outcomes = data@outcomes,
 				covariateData = data,
@@ -198,7 +198,7 @@ logCateEvent <- function(
 		)
 	}
 	message <- stringr::str_c(
-		"OmopCate event=", event,
+		"PatientLevelCausalEffect event=", event,
 		if (length(fieldText) > 0L) {
 			stringr::str_c(" ", stringr::str_c(fieldText, collapse = " "))
 		} else {
@@ -216,7 +216,7 @@ logCateEvent <- function(
 		expr = logger(message = message),
 		error = function(error) {
 			try(
-				expr = warning(message = "OmopCate logging failed."),
+				expr = warning(message = "PatientLevelCausalEffect logging failed."),
 				silent = TRUE
 			)
 			invisible(NULL)

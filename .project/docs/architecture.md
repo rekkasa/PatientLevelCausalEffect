@@ -1,4 +1,4 @@
-# OmopCate: R-packge for fitting meta-learners
+# PatientLevelCausalEffect: R-packge for fitting meta-learners
 
 ## Purpose
 Fit meta-learners for the estimation of conditional average treatment effect
@@ -6,7 +6,7 @@ using data mapped to OMOP common data model (OMOP-CDM).
 
 ## Modules
 
-### CateData
+### PlceData
 An S4 object containg the data extracted from the database, formatted in a way
 that can be used from the package.
 
@@ -22,5 +22,5 @@ that can be used from the package.
 
 ## Architectural decisions
 - The package is not responsible for generating the cohorts on the database. It
-  only extracts and stores them in object of class CateData.
+  only extracts and stores them in object of class PlceData.
 - The package uses renv for the development phase.

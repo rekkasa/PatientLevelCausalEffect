@@ -51,7 +51,7 @@ selecting treatment arms. Continuous responses are explicitly keyed by rowId.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{data}}{Open learner-prepared \code{CateData}.}
+      \item{\code{data}}{Open learner-prepared \code{PlceData}.}
       \item{\code{population}}{Ordered data frame containing unique rowId values. Binary
 fitting additionally requires the derived training-population columns.}
       \item{\code{outputDirectory}}{New or empty directory receiving model.rds.}
@@ -74,7 +74,7 @@ fitting additionally requires the derived training-population columns.}
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{data}}{Open learner-prepared \code{CateData}.}
+      \item{\code{data}}{Open learner-prepared \code{PlceData}.}
       \item{\code{population}}{Ordered data frame containing unique rowId values. Binary
 fitting additionally requires the derived training-population columns.}
     }

@@ -1,5 +1,5 @@
 # Objectives
-> Feature: OmopCate R package foundation
+> Feature: PatientLevelCausalEffect R package foundation
 > Created: 2026-10-06
 > Status: active
 > Docs: readme-only
@@ -15,18 +15,18 @@ consistent treatment-benefit output.
 
 ## Solution
 
-Build `OmopCate`, a source-distributed HADES-style R package developed under
+Build `PatientLevelCausalEffect`, a source-distributed HADES-style R package developed under
 `renv`. It will extract pre-instantiated target, comparator, and one-or-more
 outcome cohorts from an OMOP CDM v5 database using database-agnostic HADES
 tools, retain the data in an Andromeda object backed by DuckDB, and expose it
-as an S4 `CateData` class extending `FeatureExtraction::CovariateData`.
+as an S4 `PlceData` class extending `FeatureExtraction::CovariateData`.
 
 Users will configure and create R6 S- or T-learners. Each learner selects one
-outcome from `CateData`, derives its PLP-compatible training population at
+outcome from `PlceData`, derives its PLP-compatible training population at
 fit time, fits PatientLevelPrediction outcome-risk models, and predicts risk
 under comparator (`mu0`) and target treatment (`mu1`). Predictions return
 `cate = mu0 - mu1`: positive values are absolute risk reduction (benefit) for
-an adverse outcome under target treatment relative to comparator. OmopCate
+an adverse outcome under target treatment relative to comparator. PatientLevelCausalEffect
 will emit operational events through a caller-configured `ParallelLogger` and
 will fail fast for invalid data, fitted state, feature schemas, row IDs, and
 probabilities.
@@ -57,15 +57,15 @@ probabilities.
   use PascalCase, such as `MetaLearner`, `SLearner`, `TLearner`, and
   `PlpOutcomeModel`.
 - `ParallelLogger` must be configured once by the caller before extraction,
-  fitting, or prediction. OmopCate writes log events but does not silently
+  fitting, or prediction. PatientLevelCausalEffect writes log events but does not silently
   create or globally configure a file logger.
 - Andromeda currently uses temporary on-disk DuckDB storage. Users need its
   normal save/close lifecycle for data that must persist beyond the session.
-- `CateData` is outcome-neutral. Its shared `population` table holds cohort
+- `PlceData` is outcome-neutral. Its shared `population` table holds cohort
   episode, treatment, index, and observation/follow-up data. Its separate
   `outcomes` table holds `rowId`, `outcomeId`, and time-to-event data; sparse
   covariates and their reference table come from FeatureExtraction.
-- A learner configuration binds one `outcomeId` from `CateData`. At fit time,
+- A learner configuration binds one `outcomeId` from `PlceData`. At fit time,
   outcome-specific labels, prior-outcome exclusions, time at risk, and
   time-to-event values are derived using PLP-compatible rules. Study settings
   expose `includeAllOutcomes`, `requireTimeAtRisk`, `minTimeAtRisk`,
@@ -76,7 +76,7 @@ probabilities.
   risk; comparator is not necessarily literal absence of treatment.
 - The adverse-outcome benefit interpretation relies on consistency,
   conditional exchangeability given included covariates, positivity, and
-  adequately specified outcome models. OmopCate must document these
+  adequately specified outcome models. PatientLevelCausalEffect must document these
   assumptions and not imply that it establishes causality.
 - S-learner settings accept `interactionCovariateIds = NULL` or explicit
   covariate IDs. Interactions apply only to regression-model feature creation;
@@ -85,7 +85,7 @@ probabilities.
 - Learner settings accept valid PatientLevelPrediction model settings and
   optional hyperparameter settings. S-learners have one outcome-model
   configuration; T-learners can configure their target and comparator models
-  independently. OmopCate does not maintain a fixed model catalogue.
+  independently. PatientLevelCausalEffect does not maintain a fixed model catalogue.
 - Use `DatabaseConnector` and `SqlRender` for database-agnostic CDM v5 data
   extraction. The intended first users are OHDSI/HADES research users running
   the package from source.
@@ -96,7 +96,7 @@ probabilities.
 
 ### Package Foundation and Reproducibility — Build
 
-**What it does**: Establishes OmopCate as a HADES-style R package with a
+**What it does**: Establishes PatientLevelCausalEffect as a HADES-style R package with a
 reproducible development environment.
 
 **Key changes**:
@@ -107,10 +107,10 @@ reproducible development environment.
 
 **Dependencies**: `renv`, HADES package ecosystem.
 
-### CateData Extraction and Data Contract — Build
+### PlceData Extraction and Data Contract — Build
 
 **What it does**: Extracts existing OMOP CDM cohorts and covariates into the
-outcome-neutral, Andromeda-backed `CateData` S4 object.
+outcome-neutral, Andromeda-backed `PlceData` S4 object.
 
 **Key changes**:
 - Provide `createCateStudySettings()` for one target cohort, one comparator
@@ -136,18 +136,18 @@ data and prediction boundaries.
 **Key changes**:
 - Provide classed `CateStudySettings`, `SLearnerSettings`, and
   `TLearnerSettings` constructors and a `createCateLearner()` factory.
-- Validate `CateData` structure, unique/nonmissing row IDs, binary treatment
+- Validate `PlceData` structure, unique/nonmissing row IDs, binary treatment
   and outcome labels, selected outcome IDs, feature-schema compatibility, and
   finite probabilities in `[0, 1]`.
 - Integrate `ParallelLogger` calls throughout extraction, validation, fitting,
   and prediction without configuring appenders on the caller's behalf.
 
-**Dependencies**: CateData extraction, `ParallelLogger`.
+**Dependencies**: PlceData extraction, `ParallelLogger`.
 
 ### CATE Learners and PLP Outcome Models — Build
 
 **What it does**: Implements the shared learner API and converts
-outcome-specific `CateData` views into PLP outcome-risk models.
+outcome-specific `PlceData` views into PLP outcome-risk models.
 
 **Key changes**:
 - Implement `MetaLearner` as the R6 base contract and public `SLearner` and
@@ -162,5 +162,5 @@ outcome-specific `CateData` views into PLP outcome-risk models.
   `mu0`, `mu1`, and `cate` results. Prediction data contains compatible
   covariates and row IDs but needs no observed treatment or outcome.
 
-**Dependencies**: Settings and validation, `CateData`, `R6`,
+**Dependencies**: Settings and validation, `PlceData`, `R6`,
 `PatientLevelPrediction`.

@@ -3,7 +3,7 @@
 ## Overview
 
 Implement the remaining Settings, Validation, and Logging module on top of the
-completed `CateStudySettings` and numeric-ID `CateData` contracts. The task adds
+completed `CateStudySettings` and numeric-ID `PlceData` contracts. The task adds
 classed S- and T-learner settings, establishes the configured-but-unfitted R6
 factory boundary, centralizes strict validators for current and future public
 boundaries, and emits operational events through the caller's existing
@@ -13,7 +13,7 @@ Learners/PLP Outcome Models task; that task must call the validators and logging
 hooks specified here rather than redefining them.
 
 The public API and public list fields use HADES-style `camelCase`; internal
-helpers and variables use `snake_case`. The existing `CateData` table contracts,
+helpers and variables use `snake_case`. The existing `PlceData` table contracts,
 whole-valued numeric identifiers, `CateStudySettings`, extraction ownership,
 and cleanup behavior are inputs to this plan and are not re-planned. Scope is
 `Docs: readme-only`; no `vignettes/` directory exists, so this task creates no
@@ -25,12 +25,12 @@ vignette or site scaffolding.
 - **Runtime packages**: existing HADES dependencies plus `ParallelLogger`,
   `PatientLevelPrediction`, and `R6`; `dplyr`, `rlang`, `stringr`, and `tibble`
   support validation and data-shape checks.
-- **Storage boundary**: existing open, caller-owned Andromeda-backed `CateData`
+- **Storage boundary**: existing open, caller-owned Andromeda-backed `PlceData`
   objects with finite, whole-valued base-R numeric identifiers.
-- **Object systems**: S3 lists for settings, S4 for `CateData`, and R6 for the
+- **Object systems**: S3 lists for settings, S4 for `PlceData`, and R6 for the
   configured learner boundary.
 - **Testing**: testthat edition 3, mocked ParallelLogger calls, real lightweight
-  Andromeda fixtures where `CateData` table access must be exercised.
+  Andromeda fixtures where `PlceData` table access must be exercised.
 - **Conventions**: public APIs and fields in `camelCase`, R6 classes in
   PascalCase, internals in `snake_case`, native `|>`, tidyverse operations,
   explicit package namespaces, named arguments one per line, and an
@@ -39,7 +39,7 @@ vignette or site scaffolding.
 ## File Layout
 
 ```text
-OmopCate/
+PatientLevelCausalEffect/
 ├── DESCRIPTION                                      (modify)
 ├── NAMESPACE                                        (generated)
 ├── R/
@@ -87,7 +87,7 @@ createSLearnerSettings <- function(
 Args:
 
 - `outcomeId` (`integer(1)` or whole-valued `numeric(1)`): positive outcome
-  cohort ID that this learner selects from `CateData$studySettings$outcomeIds`.
+  cohort ID that this learner selects from `PlceData$studySettings$outcomeIds`.
 - `modelSettings` (`PatientLevelPrediction` `modelSettings`): binary-outcome
   PLP model configuration used for the single factual/counterfactual outcome
   model.
@@ -259,16 +259,16 @@ recorded with `conditionMessage()`.
 
 **Responsibility**: Centralize fail-fast data, schema, ID, probability, and
 state checks, plus structured package event emission, while preserving the
-existing `CateData` constructor and ownership semantics.
+existing `PlceData` constructor and ownership semantics.
 
 No function in this module is exported. These are package-internal contracts
 that every present or future public extraction, fit, and prediction boundary
-must call. Tests access them with `OmopCate:::` only to lock their behavior.
+must call. Tests access them with `PatientLevelCausalEffect:::` only to lock their behavior.
 
 **Internal validation contracts**
 
 ```r
-validate_cate_data <- function(
+validate_plce_data <- function(
   data,
   purpose = c("training", "prediction"),
   outcome_id = NULL,
@@ -308,11 +308,11 @@ validate_fitted_state <- function(
 
 Required behavior:
 
-- `validate_cate_data()` returns `invisible(data)` after success. It requires
-  S4 class `CateData`, readable open lazy tables, the exact population,
+- `validate_plce_data()` returns `invisible(data)` after success. It requires
+  S4 class `PlceData`, readable open lazy tables, the exact population,
   outcomes, covariates, and covariate-reference structural contracts, and a
   valid `CateStudySettings`. It delegates the foundational table checks to a
-  revised non-closing `check_cate_data_contract()` path so validation never
+  revised non-closing `check_plce_data_contract()` path so validation never
   takes ownership of or closes caller data.
 - For `purpose = "training"`, `outcome_id` is required, normalized, and must
   occur in both `data@studySettings$outcomeIds` and the observed
@@ -352,7 +352,7 @@ Required behavior:
 `R/cate-data-class.R` changes only to split the existing contract check from
 construction ownership handling, reuse `validate_row_ids()`, validate
 `covariateRef$covariateId` uniqueness/domain, and permit validation of an
-already-owned object without closing it. `new_cate_data()` remains responsible
+already-owned object without closing it. `new_plce_data()` remains responsible
 for closing only an untransferred local store after failed construction.
 
 **Internal logging contract**
@@ -373,7 +373,7 @@ with_cate_event <- function(
 
 - `log_cate_event()` validates a nonempty snake-case dotted event name and a
   named scalar `fields` list, orders fields by name, and renders one stable
-  message beginning `OmopCate event=<event>`. It dispatches to
+  message beginning `PatientLevelCausalEffect event=<event>`. It dispatches to
   `ParallelLogger::logInfo()`, `logWarn()`, `logError()`, or `logDebug()`.
 - Fields may contain only non-sensitive operational metadata: learner type,
   outcome ID, stage, row count, feature count, and elapsed time. Never log
@@ -382,7 +382,7 @@ with_cate_event <- function(
 - Logging is best-effort and must not replace a successful result or the
   original operational error if a custom caller appender fails. A logger
   failure is swallowed after an attempted fallback warning; no appender,
-  threshold, file, or global option is configured by OmopCate.
+  threshold, file, or global option is configured by PatientLevelCausalEffect.
 - `with_cate_event()` emits `<event>.started`, evaluates `code`, emits
   `<event>.completed` with elapsed seconds after success, or emits
   `<event>.failed` and rethrows the original condition with its class and parent
@@ -409,9 +409,9 @@ with_cate_event <- function(
    `validation.failed` and rethrows the same condition.
 7. Format logger fields deterministically, call the level-specific
    ParallelLogger function, and isolate logger/appender failures.
-8. Confirm that validation of caller-owned `CateData` never invokes
+8. Confirm that validation of caller-owned `PlceData` never invokes
    `Andromeda::close()`; preserve construction-only cleanup in
-   `new_cate_data()`.
+   `new_plce_data()`.
 
 ### `R/learner-boundary.R` — New
 
@@ -550,7 +550,7 @@ Args:
 
 Returns:
 
-- `CateData` (S4): the same open caller-owned, numeric-keyed Andromeda object
+- `PlceData` (S4): the same open caller-owned, numeric-keyed Andromeda object
   defined by the foundation tasks, after shared structural validation. Source
   connection and temporary source table cleanup remain complete before return.
 
@@ -560,7 +560,7 @@ Errors:
   contract, and resource-lifecycle errors.
 - Emit `extraction.failed` without exposing connection details and rethrow the
   original error; logging failures must not mask it.
-- Do not close successfully transferred `CateData`; failed construction closes
+- Do not close successfully transferred `PlceData`; failed construction closes
   only the partial local store as before.
 
 Worked Examples:
@@ -582,10 +582,10 @@ plan from the direct base-R `inherits()` boundary and remains unchanged.
    counts only, never IDs or credentials.
 3. Preserve the existing one-connection, temporary-table, FeatureExtraction,
    Andromeda ownership-transfer, and deferred-cleanup sequence unchanged.
-4. After `new_cate_data()` succeeds, run shared structural validation without
+4. After `new_plce_data()` succeeds, run shared structural validation without
    selecting an outcome and without closing caller-owned data.
 5. Transfer ownership, emit completion after cleanup obligations are known to
-   be registered, and return the same `CateData` object.
+   be registered, and return the same `PlceData` object.
 6. Add `PatientLevelPrediction`, `ParallelLogger`, and `R6` to `Imports`; update
    `renv.lock` through `renv::snapshot()` only after restoration succeeds.
 7. Export only `createSLearnerSettings()`, `createTLearnerSettings()`, and
@@ -610,19 +610,19 @@ createCateLearner(cateSettings)
 
 getDbCateData()
   -> existing extraction/resource lifecycle
-  -> new_cate_data() construction validation
-  -> validate_cate_data(structure only)
+  -> new_plce_data() construction validation
+  -> validate_plce_data(structure only)
   -> ParallelLogger extraction.started/completed/failed
-  -> open caller-owned CateData
+  -> open caller-owned PlceData
 
 later learner task:
-  configured learner + CateData
+  configured learner + PlceData
   -> validate_fitted_state() before prediction access
-  -> validate_cate_data(training, outcome_id)
+  -> validate_plce_data(training, outcome_id)
   -> derive binary labels -> validate_binary_values()
   -> create_feature_schema(covariateRef) at successful fit
   -> PLP fitting with fit.started/completed/failed events
-  -> validate_cate_data(prediction, feature_schema)
+  -> validate_plce_data(prediction, feature_schema)
   -> PLP risks -> validate_probabilities(row_ids, mu0, mu1)
   -> prediction with predict.started/completed/failed events
 ```
@@ -660,7 +660,7 @@ continues to use whatever appenders and thresholds the caller configured.
 9. [x] [IMPL] `R/validation-logging.R`: implement strict finite `[0, 1]`
    probability and fitted-state validators without coercion or clipping.
 10. [x] [IMPL] `R/validation-logging.R`: implement purpose-specific
-    `validate_cate_data()` with single collection per table and non-owning
+    `validate_plce_data()` with single collection per table and non-owning
     failure behavior.
 11. [x] [IMPL] `R/validation-logging.R`: implement stable, non-sensitive
     ParallelLogger message formatting and level dispatch without configuring
@@ -669,7 +669,7 @@ continues to use whatever appenders and thresholds the caller configured.
     that emit started/completed/failed events and preserve original conditions
     when operations or appenders fail.
 13. [x] [IMPL] `R/cate-data-class.R`: reuse shared ID/schema validation while
-    preserving exact `CateData` construction, caller ownership, and partial
+    preserving exact `PlceData` construction, caller ownership, and partial
     store cleanup behavior.
 14. [x] [IMPL] `R/learner-boundary.R`: define internal configured-only
     `MetaLearner`, `SLearner`, and `TLearner` R6 generators with private
@@ -698,7 +698,7 @@ continues to use whatever appenders and thresholds the caller configured.
     `validate_binary_values()` accept exact tiny values and reject empty,
     missing, non-finite, fractional, duplicate, integer64, and out-of-domain
     inputs as contracted.
-22. [ ] [TEST] `test-validation-logging.R`: test `validate_cate_data()` checks
+22. [ ] [TEST] `test-validation-logging.R`: test `validate_plce_data()` checks
     class, open table access, exact schemas, row-key domains, both training
     arms, and selected outcome membership without closing caller data.
 23. [ ] [TEST] `test-validation-logging.R`: test
@@ -744,7 +744,7 @@ continues to use whatever appenders and thresholds the caller configured.
 ### Phase 4 — Documentation
 
 36. [ ] [DOCS] `README.md`: Setup: add caller-owned ParallelLogger
-    configuration and state explicitly that OmopCate never creates appenders or
+    configuration and state explicitly that PatientLevelCausalEffect never creates appenders or
     logging files.
 37. [ ] [DOCS] `README.md`: Usage: document
     `createSLearnerSettings()`, `createTLearnerSettings()`, and
@@ -754,7 +754,7 @@ continues to use whatever appenders and thresholds the caller configured.
     both constructors and meanings from their consumer contracts, including
     one selected outcome, independent T-arm models/tuning, and explicit-only
     S interactions.
-39. [ ] [DOCS] `README.md`: Data Contract: extend the existing `CateData`
+39. [ ] [DOCS] `README.md`: Data Contract: extend the existing `PlceData`
     section with strict training/prediction row-ID, binary-label,
     feature-schema, fitted-state, and finite-probability boundary guarantees.
 40. [ ] [DOCS] `README.md`: Project Structure: add settings, shared
@@ -769,7 +769,7 @@ continues to use whatever appenders and thresholds the caller configured.
 #### Code Bugs
 test-learner-settings.R:103 — createSLearnerSettings() accepted empty non-NULL
 interactionCovariateIds; contract requires an error.
-test-validation-logging.R:146 — new_cate_data() rejects the canonical
+test-validation-logging.R:146 — new_plce_data() rejects the canonical
 FeatureExtraction covariateRef schema instead of accepting its covariate ID domain.
 test-get-db-cate-data.R:79 — getDbCateData() fails on the canonical covariateRef
 schema, preventing extraction completion and lifecycle completion logging.
@@ -777,13 +777,13 @@ schema, preventing extraction completion and lifecycle completion logging.
 #### Pre-existing Failures
 test-get-db-cate-data.R:138,216,257 — extraction calls abort at event start with
 "event and fields must be valid operational metadata" before expected behavior.
-test-cate-data.R:8 — existing CateData construction rejects the canonical
+test-plce-data.R:8 — existing PlceData construction rejects the canonical
 FeatureExtraction covariateRef schema.
 
 ## Code Bug Fixes (Cycle 1)
 1. [x] Fix: `createSLearnerSettings()` rejects empty non-`NULL`
    `interactionCovariateIds` (`test-learner-settings.R:103`).
-2. [ ] Fix: `new_cate_data()` accepts the canonical FeatureExtraction
+2. [ ] Fix: `new_plce_data()` accepts the canonical FeatureExtraction
    `covariateRef` schema and its covariate ID domain (`test-validation-logging.R:146`).
 3. [ ] Fix: `getDbCateData()` completes extraction with the canonical
     `covariateRef` schema and lifecycle logging (`test-get-db-cate-data.R:79`).
@@ -792,7 +792,7 @@ FeatureExtraction covariateRef schema.
 #### Code Bugs
 test-learner-settings.R:103 — createSLearnerSettings() accepts empty non-NULL
 interactionCovariateIds; expected an error.
-test-validation-logging.R:153 — validate_cate_data() returns visibly; expected
+test-validation-logging.R:153 — validate_plce_data() returns visibly; expected
 invisible(data).
 test-get-db-cate-data.R:79 — getDbCateData() rejects canonical covariateRef
 IDs as non-whole numeric values.
@@ -804,7 +804,7 @@ with "event and fields must be valid operational metadata".
 ## Code Bug Fixes (Cycle 2)
 1. [x] Fix: `createSLearnerSettings()` rejects empty non-`NULL`
     `interactionCovariateIds` (`test-learner-settings.R:103`).
-2. [x] Fix: `validate_cate_data()` returns `invisible(data)` after successful
+2. [x] Fix: `validate_plce_data()` returns `invisible(data)` after successful
    validation (`test-validation-logging.R:153`).
 3. [x] Fix: `getDbCateData()` accepts canonical whole-valued numeric
     `covariateRef` IDs (`test-get-db-cate-data.R:79`).

@@ -56,8 +56,8 @@ createTreatmentRows <- function(table, rowCount) {
 
 #' Add treatment as an S-learner covariate
 #'
-#' @param data An open, valid `CateData` object.
-#' @returns A new open `CateData` object with the treatment covariate added.
+#' @param data An open, valid `PlceData` object.
+#' @returns A new open `PlceData` object with the treatment covariate added.
 #' @details This internal helper leaves `data` unchanged and returns an
 #'   independent copy backed by a separate Andromeda store.
 addTreatmentAsCovariate <- function(data) {
@@ -65,7 +65,7 @@ addTreatmentAsCovariate <- function(data) {
 	treatmentAnalysisId <- 999
 	treatmentName <- "Treatment"
 
-	validateCateData(data = data, purpose = "prediction")
+	validatePlceData(data = data, purpose = "prediction")
 	if (
 		FeatureExtraction::isTemporalCovariateData(data) ||
 			FeatureExtraction::isAggregatedCovariateData(data)
@@ -73,7 +73,7 @@ addTreatmentAsCovariate <- function(data) {
 		rlang::abort("data must contain non-temporal, non-aggregated covariates.")
 	}
 	validateNoTreatmentCovariate(data = data)
-	workingData <- copyCateData(data = data)
+	workingData <- copyPlceData(data = data)
 	ownershipTransferred <- FALSE
 	on.exit(
 		if (!ownershipTransferred) {
@@ -159,7 +159,7 @@ validatePreparedTreatmentData <- function(data) {
 	treatmentAnalysisId <- 999
 	treatmentName <- "Treatment"
 
-	validateCateData(data = data, purpose = "prediction")
+	validatePlceData(data = data, purpose = "prediction")
 	population <- collectTable(data@population)
 	covariates <- collectTable(data$covariates)
 	covariateRef <- collectTable(data$covariateRef)
@@ -230,16 +230,16 @@ validatePreparedTreatmentData <- function(data) {
 
 #' Set the treatment covariate for counterfactual prediction
 #'
-#' @param data An open, treatment-prepared `CateData` object.
+#' @param data An open, treatment-prepared `PlceData` object.
 #' @param setTo The binary treatment value to assign to every population row.
-#' @returns A new open `CateData` object with counterfactual treatment values.
+#' @returns A new open `PlceData` object with counterfactual treatment values.
 #' @details This internal helper leaves `data` unchanged and returns an
 #'   independent copy backed by a separate Andromeda store.
 setTreatment <- function(data, setTo) {
 	treatmentCovariateId <- 999
 	validatedSetTo <- validateTreatmentSetTo(setTo = setTo)
 	preparedData <- validatePreparedTreatmentData(data = data)
-	workingData <- copyCateData(data = data)
+	workingData <- copyPlceData(data = data)
 	ownershipTransferred <- FALSE
 	on.exit(
 		if (!ownershipTransferred) {
@@ -289,7 +289,7 @@ setTreatment <- function(data, setTo) {
 		}
 	)
 	workingData@population <- counterfactualPopulation
-	validateCateData(data = workingData, purpose = "prediction")
+	validatePlceData(data = workingData, purpose = "prediction")
 	ownershipTransferred <- TRUE
 	workingData
 }

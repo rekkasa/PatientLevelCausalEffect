@@ -4,7 +4,7 @@
 
 Build the reproducible R-package foundation and the first two runtime modules:
 study settings plus database extraction into an outcome-neutral, DuckDB-backed
-S4 `CateData` object. `CateData` extends
+S4 `PlceData` object. `PlceData` extends
 `FeatureExtraction::CovariateData`, keeps treatment episodes separate from
 outcome events, and owns the local Andromeda data needed by later learner
 tasks. Settings/Validation/Logging and CATE Learners/PLP Outcome Models are
@@ -26,7 +26,7 @@ retaining `snake_case` for internal helpers and variables.
   `withr`.
 - **Development packages**: `devtools`, `renv`, `roxygen2`, and `testthat`.
 - **Storage**: temporary local DuckDB storage owned by an Andromeda-backed
-  `CateData`; source data remains in an OMOP CDM v5 database.
+  `PlceData`; source data remains in an OMOP CDM v5 database.
 - **Conventions**: HADES-style `camelCase` public R identifiers,
   `snake_case` internal helpers and variables, PascalCase S4 class names,
   native `|>`, tidyverse operations, explicit package namespaces, named
@@ -35,7 +35,7 @@ retaining `snake_case` for internal helpers and variables.
 ## File Layout
 
 ```text
-OmopCate/
+PatientLevelCausalEffect/
 ├── DESCRIPTION                                      (new)
 ├── LICENSE                                          (new)
 ├── LICENSE.md                                       (new)
@@ -61,7 +61,7 @@ OmopCate/
     ├── testthat.R                                   (new)
     └── testthat/
         ├── test-study-settings.R                    (new)
-        ├── test-cate-data.R                         (new)
+        ├── test-plce-data.R                         (new)
         └── test-get-db-cate-data.R                  (new)
 ```
 
@@ -72,7 +72,7 @@ OmopCate/
 **Responsibility**: Establish an installable, reproducible HADES-style source
 package without implementing learner, logging, or release tooling.
 
-- Set package name `OmopCate`, type `Package`, version `0.0.0.9000`, UTF-8
+- Set package name `PatientLevelCausalEffect`, type `Package`, version `0.0.0.9000`, UTF-8
   encoding, MIT license, R >= 4.3, testthat edition 3, and roxygen markdown.
 - Put runtime packages listed above in `Imports`; put development-only packages
   in `Suggests`. Do not attach packages in `.onLoad()` or call `library()`.
@@ -90,7 +90,7 @@ package without implementing learner, logging, or release tooling.
 ### `R/study-settings.R` — New
 
 **Responsibility**: Construct the immutable extraction/study rule record that
-is stored with `CateData` and consumed by later outcome-specific learners.
+is stored with `PlceData` and consumed by later outcome-specific learners.
 
 **Interface Contract**
 
@@ -199,9 +199,9 @@ Steps:
 **Responsibility**: Define the outcome-neutral S4 data contract and centralize
 construction/cleanup of its Andromeda-backed tables.
 
-**Interface Contract — S4 `CateData`**
+**Interface Contract — S4 `PlceData`**
 
-- Define exported S4 class `CateData` containing
+- Define exported S4 class `PlceData` containing
   `FeatureExtraction::CovariateData` and adding `population`, `outcomes`, and
   `studySettings` slots. The first two slots are lazy table handles owned by
   the same inherited Andromeda store; `studySettings` is a
@@ -232,14 +232,14 @@ construction/cleanup of its Andromeda-backed tables.
 Internal helpers:
 
 ```r
-new_cate_data <- function(
+new_plce_data <- function(
   covariate_data,
   population,
   outcomes,
   study_settings
 )
 
-check_cate_data_contract <- function(
+check_plce_data_contract <- function(
   population,
   outcomes,
   covariate_data,
@@ -247,12 +247,12 @@ check_cate_data_contract <- function(
 )
 ```
 
-1. `check_cate_data_contract()` compares exact required names and storage
+1. `check_plce_data_contract()` compares exact required names and storage
    types, then checks population key/treatment rules and foreign-key domains.
 2. It verifies that inherited covariates and reference metadata use the same
    Andromeda store and that settings inherit from `CateStudySettings`.
-3. `new_cate_data()` runs the check before promoting the inherited
-   `CovariateData` object to `CateData` and attaching the three added slots.
+3. `new_plce_data()` runs the check before promoting the inherited
+   `CovariateData` object to `PlceData` and attaching the three added slots.
 4. If promotion or slot attachment fails, close only resources created by the
    current extraction call and rethrow the original condition.
 
@@ -260,7 +260,7 @@ check_cate_data_contract <- function(
 
 **Responsibility**: Query pre-existing OMOP CDM v5 cohorts with translated
 HADES SQL, extract sparse covariates, and return a closed-source-connection,
-locally backed `CateData` object.
+locally backed `PlceData` object.
 
 **Interface Contract**
 
@@ -305,7 +305,7 @@ Args:
 
 Returns:
 
-- `CateData` (S4): an open local Andromeda-backed object satisfying the data
+- `PlceData` (S4): an open local Andromeda-backed object satisfying the data
   contract above. The source database connection is disconnected before
   return; the caller must close or save the returned local object.
 
@@ -316,7 +316,7 @@ Errors:
   `covariateSettings` is not a FeatureExtraction covariate-settings object.
 - Abort on connection, SQL translation/execution, covariate extraction,
   duplicate/missing `rowId`, ambiguous same-day cross-arm treatment, missing
-  observation period, or any `CateData` contract violation. Always disconnect
+  observation period, or any `PlceData` contract violation. Always disconnect
   the source connection and close partial local storage.
 
 Worked Examples:
@@ -394,10 +394,10 @@ extract_cate_outcomes <- function(
 7. Copy `population` and `outcomes` into the same local Andromeda store as the
    sparse covariates. Check row counts, keys, treatment coding, foreign keys,
    outcome-ID domain, and required column types.
-8. Build the S4 object with `new_cate_data()`. Transfer local-store ownership
+8. Build the S4 object with `new_plce_data()`. Transfer local-store ownership
    to the returned object only after successful construction.
 9. Drop the source temporary table, disconnect the source connection, and
-   return `CateData`. On any failure, attempt temporary-table cleanup,
+   return `PlceData`. On any failure, attempt temporary-table cleanup,
    disconnect, close partial local storage, and rethrow the original error.
 10. Keep SQL in SQL Server syntax with SqlRender parameter markers and use
     `SqlRender::render()` followed by `SqlRender::translate()` for the source
@@ -425,7 +425,7 @@ single local Andromeda/DuckDB store
   -> population + outcomes + covariates + covariateRef
                          |
                          v
-CateData (open local object; source DB connection already closed)
+PlceData (open local object; source DB connection already closed)
                          |
                          v
 later learner task selects one outcome and derives labels/exclusions
@@ -435,7 +435,7 @@ Extraction applies only treatment-episode eligibility (`washoutPeriod` and
 `firstExposureOnly`). It deliberately preserves prior and follow-up outcome
 events; later learners apply `outcomeIds`, risk-window, time-at-risk, and
 prior-outcome rules for their selected outcome. This separation keeps one
-`CateData` reusable and auditable across outcomes.
+`PlceData` reusable and auditable across outcomes.
 
 ## Execution Checklist
 
@@ -453,7 +453,7 @@ prior-outcome rules for their selected outcome. This separation keeps one
    `createCateStudySettings()` exactly as contracted.
 6. [x] [IMPL] `R/study-settings.R`: add complete roxygen2 docs, return schema,
    errors, and executable tiny examples for the exported constructor.
-7. [x] [IMPL] `R/cate-data-class.R`: define exported S4 `CateData` extending
+7. [x] [IMPL] `R/cate-data-class.R`: define exported S4 `PlceData` extending
    `FeatureExtraction::CovariateData` with `population`, `outcomes`, and
    `studySettings`.
 8. [x] [IMPL] `R/cate-data-class.R`: implement internal contract checks,
@@ -467,7 +467,7 @@ prior-outcome rules for their selected outcome. This separation keeps one
     rendering, source connection/temp-table lifecycle, and population/outcome
     extraction helpers.
 12. [x] [IMPL] `R/get-db-cate-data.R`: integrate FeatureExtraction, copy all
-    tables into one Andromeda store, construct `CateData`, and guarantee cleanup.
+    tables into one Andromeda store, construct `PlceData`, and guarantee cleanup.
 13. [x] [IMPL] `R/get-db-cate-data.R`: add complete roxygen2 docs, lifecycle
     warning, return contract, errors, and non-running database usage example.
 14. [x] [IMPL] `NAMESPACE`: run `devtools::document()` and verify only intended
@@ -478,7 +478,7 @@ prior-outcome rules for their selected outcome. This separation keeps one
 15. [ ] [TEST] `test-study-settings.R`: test
     `createCateStudySettings()` exact defaults, normalization, class, custom
     values, and every contracted invalid-input branch.
-16. [ ] [TEST] `test-cate-data.R`: test `new_cate_data()` accepted table schema,
+16. [ ] [TEST] `test-plce-data.R`: test `new_plce_data()` accepted table schema,
     S4 inheritance, row-key domains, treatment coding, slot contents, and
     partial-store cleanup on contract failure.
 17. [ ] [TEST] `test-get-db-cate-data.R`: test `getDbCateData()` validation,
@@ -489,7 +489,7 @@ prior-outcome rules for their selected outcome. This separation keeps one
 
 18. [ ] [TEST] `test-study-settings.R`: run `testthat::test_file()` and verify
     all pass.
-19. [ ] [TEST] `test-cate-data.R`: run `testthat::test_file()` and verify all
+19. [ ] [TEST] `test-plce-data.R`: run `testthat::test_file()` and verify all
     pass.
 20. [ ] [TEST] `test-get-db-cate-data.R`: run `testthat::test_file()` and verify
     all pass.
@@ -507,7 +507,7 @@ prior-outcome rules for their selected outcome. This separation keeps one
 24. [ ] [DOCS] `README.md`: Configuration: derive every study key's shape from
     `createCateStudySettings()` and its meaning from the same consumer
     contract; explain outcome-neutral extraction and deferred per-outcome use.
-25. [ ] [DOCS] `README.md`: Data Contract: document the `CateData` population,
+25. [ ] [DOCS] `README.md`: Data Contract: document the `PlceData` population,
     outcomes, sparse covariate, and reference-table schemas and their row-key
     relationships from the Interface Contracts and Data Flow.
 26. [ ] [DOCS] `README.md`: Project Structure: identify package foundation,
@@ -539,11 +539,11 @@ prior-outcome rules for their selected outcome. This separation keeps one
   `outcomeIds`; expected an error for a nonempty contract.
 - `test-study-settings.R:135` — `createCateStudySettings()` accepted negative
   `riskWindowStart`; expected nonnegative day counts.
-- `test-cate-data.R:4` — `new_cate_data()` expected accepted tables, got no
+- `test-plce-data.R:4` — `new_plce_data()` expected accepted tables, got no
   `covariates` slot on `CovariateData`.
 - `test-get-db-cate-data.R:58` — `render_cate_sql()` expected rendered target
   ID `10`, got unresolved `@target_id`.
-- `test-get-db-cate-data.R:139` — `getDbCateData()` expected a `CateData`, got
+- `test-get-db-cate-data.R:139` — `getDbCateData()` expected a `PlceData`, got
   `Andromeda::insertTable` not exported.
 
 #### Test Bugs (self-fixed)
@@ -551,7 +551,7 @@ prior-outcome rules for their selected outcome. This separation keeps one
   loaded by each execution command.
 - `helper-load.R:39` — replaced unavailable `Andromeda::insertTable()` fixture
   call with Andromeda table assignment.
-- `test-cate-data.R:3` — replaced unavailable `testthat::defer()` with
+- `test-plce-data.R:3` — replaced unavailable `testthat::defer()` with
   `withr::defer()` for fixture cleanup.
 - `test-study-settings.R:43` — changed the custom fixture from a negative to a
   nonnegative risk-window start after applying the duration contract.
@@ -564,18 +564,18 @@ prior-outcome rules for their selected outcome. This separation keeps one
    by the contract (`test-study-settings.R:108`).
 2. [x] Fix: `createCateStudySettings()` rejects negative `riskWindowStart`
    (`test-study-settings.R:135`).
-3. [ ] Fix: `new_cate_data()` accepts valid tables without assuming an
-   unavailable `CovariateData` slot (`test-cate-data.R:4`).
+3. [ ] Fix: `new_plce_data()` accepts valid tables without assuming an
+   unavailable `CovariateData` slot (`test-plce-data.R:4`).
 4. [x] Fix: `render_cate_sql()` substitutes target ID instead of leaving
    `@target_id` unresolved (`test-get-db-cate-data.R:58`).
 5. [ ] Fix: `getDbCateData()` avoids unavailable `Andromeda::insertTable()` and
-    returns `CateData` (`test-get-db-cate-data.R:139`).
+    returns `PlceData` (`test-get-db-cate-data.R:139`).
 
 ### Cycle 3 (of 3)
 #### Code Bugs
-- `test-cate-data.R:4` — `new_cate_data()` expected a `CateData` for valid
+- `test-plce-data.R:4` — `new_plce_data()` expected a `PlceData` for valid
   fixture tables, got `covariates$rowId must be nonmissing integer64.`
-- `test-get-db-cate-data.R:139` — `getDbCateData()` expected a `CateData`, got
+- `test-get-db-cate-data.R:139` — `getDbCateData()` expected a `PlceData`, got
   `population$rowId must be nonmissing integer64.`
 
 #### Test Bugs (self-fixed)

@@ -24,13 +24,13 @@ Existing and available:
 - `SLearner` and `MetaLearner`
 - `SLearnerSettings`
 - `validateLearnerSettings()`
-- `validateCateData()`
+- `validatePlceData()`
 - `deriveTrainingPopulation()`
 - `addTreatmentAsCovariate()`
 - `PlpOutcomeModel`
 - `validateProbabilities()`
 - `validateFittedState()`
-- `copyCateData()`
+- `copyPlceData()`
 - `logCateEvent()`
 - `Andromeda`
 - `PatientLevelPrediction`
@@ -64,13 +64,13 @@ are authorized.
 - Use the configured outcome ID and model settings from `learner$getSettings()`.
 - Use `deriveTrainingPopulation()` before fitting.
 - Prepare treatment covariates on independent copies only.
-- Preserve the caller's `CateData`, prediction population, and fitted state.
+- Preserve the caller's `PlceData`, prediction population, and fitted state.
 - Retain both the `PlpOutcomeModel` adapter and its raw `"plpModel"`.
 - Replace fitted state only after fitting and model persistence succeed.
 - Preserve the previous fitted state after failed refitting.
 - Save the raw model beneath `<outputDirectory>/model`; never overwrite
   populated directories.
-- Ensure every temporary `CateData` or Andromeda-backed copy is closed on
+- Ensure every temporary `PlceData` or Andromeda-backed copy is closed on
   success and failure.
 - Emit one R warning when interaction IDs are non-`NULL`, then ignore them.
 - Emit sanitized lifecycle logging without exposing row IDs, feature values,

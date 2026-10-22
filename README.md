@@ -1,15 +1,15 @@
-# OmopCate
+# PatientLevelCausalEffect
 
 ## Overview
 
-OmopCate is a HADES-style R package for estimating conditional average
+PatientLevelCausalEffect is a HADES-style R package for estimating conditional average
 treatment effects from OMOP CDM data when treatment and outcome are binary.
 It combines existing target, comparator, and outcome cohorts with sparse
 covariates, then provides a consistent treatment-benefit output.
 
 ## Setup
 
-OmopCate is initially distributed from source for OHDSI and HADES research
+PatientLevelCausalEffect is initially distributed from source for OHDSI and HADES research
 users. Install the package dependencies declared in `DESCRIPTION` and use an
 OMOP CDM v5 database with pre-instantiated cohorts.
 
@@ -17,7 +17,7 @@ Configure `ParallelLogger` once before extraction. Extraction lifecycle events
 use that caller-configured logger and contain only coarse operational metadata:
 the lifecycle stage, configured outcome count, and elapsed time. They never
 include connection details, credentials, subject or row identifiers, dates, or
-model payload data. OmopCate does not configure appenders or global logger
+model payload data. PatientLevelCausalEffect does not configure appenders or global logger
 state on the caller's behalf.
 
 ## Usage
@@ -26,7 +26,7 @@ state on the caller's behalf.
 source connection:
 
 ```r
-cateData <- OmopCate::getDbCateData(
+cateData <- PatientLevelCausalEffect::getDbCateData(
 	connectionDetails = connectionDetails,
 	cdmDatabaseSchema = "cdm",
 	cohortDatabaseSchema = "results",
@@ -36,14 +36,14 @@ cateData <- OmopCate::getDbCateData(
 )
 ```
 
-The function returns an open, caller-owned Andromeda-backed `CateData` store.
+The function returns an open, caller-owned Andromeda-backed `PlceData` store.
 The source connection and temporary source cohort table are closed before the
 function returns. Close or save the returned Andromeda store using its normal
 Andromeda lifecycle when the data must persist beyond the session.
 
 Extraction creates a temporary source cohort table, passes it to
 FeatureExtraction for sparse covariates, obtains outcome data, and combines
-the resulting tables into `CateData`. The source temporary table is dropped
+the resulting tables into `PlceData`. The source temporary table is dropped
 during cleanup.
 
 ## Outcome Models
@@ -53,10 +53,10 @@ PatientLevelPrediction `modelSettings` object, with optional
 `hyperParameterSettings`, or configure the native sparse glmnet backend:
 
 ```r
-plpSettings <- OmopCate::createPlpOutcomeModelSettings(
+plpSettings <- PatientLevelCausalEffect::createPlpOutcomeModelSettings(
 	modelSettings = PatientLevelPrediction::setLassoLogisticRegression()
 )
-glmnetSettings <- OmopCate::createGlmnetOutcomeModelSettings(
+glmnetSettings <- PatientLevelCausalEffect::createGlmnetOutcomeModelSettings(
 	outcomeType = "binary",
 	alpha = 1,
 	lambda = NULL,
@@ -84,18 +84,18 @@ Configure an S-learner with one outcome model, or a T-learner with independent
 target and comparator specifications. Arms may use different backends:
 
 ```r
-sLearnerSettings <- OmopCate::createSLearnerSettings(
+sLearnerSettings <- PatientLevelCausalEffect::createSLearnerSettings(
 	outcomeId = 30L,
 	outcomeModelSettings = glmnetSettings
 )
 
-tLearnerSettings <- OmopCate::createTLearnerSettings(
+tLearnerSettings <- PatientLevelCausalEffect::createTLearnerSettings(
 	outcomeId = 30L,
 	targetOutcomeModelSettings = plpSettings,
 	comparatorOutcomeModelSettings = glmnetSettings
 )
 
-tLearner <- OmopCate::createCateLearner(cateSettings = tLearnerSettings)
+tLearner <- PatientLevelCausalEffect::createCateLearner(cateSettings = tLearnerSettings)
 tLearner$fit(data = cateData, outputDirectory = "t-learner-results")
 models <- tLearner$getModel()
 predictions <- tLearner$predict(
@@ -141,7 +141,7 @@ contents are validated at the public boundary.
 
 ## Data Contract
 
-Identifier columns in `CateData` use finite, nonmissing, whole-valued base-R
+Identifier columns in `PlceData` use finite, nonmissing, whole-valued base-R
 numeric vectors, matching the numeric representation used by the pinned
 FeatureExtraction and Andromeda APIs. This applies to:
 

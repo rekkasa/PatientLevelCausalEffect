@@ -92,7 +92,7 @@ PlpOutcomeModel <- R6::R6Class(
 			on.exit(closePlpCovariateData(plpData = plpData), add = TRUE)
 			tryCatch(
 				expr = {
-					validateCateData(data = data, purpose = "prediction")
+					validatePlceData(data = data, purpose = "prediction")
 					validateTrainingPopulation(
 						trainingPopulation = population,
 						requireBothTreatmentArms = FALSE
@@ -184,7 +184,7 @@ PlpOutcomeModel <- R6::R6Class(
 			tryCatch(
 				expr = {
 					validateFittedState(isFitted = self$isFitted())
-					validateCateData(data = data, purpose = "prediction")
+					validatePlceData(data = data, purpose = "prediction")
 					validateOutcomeModelPredictionPopulation(data = data, population = population)
 					validateFeatureSchema(
 						covariateRef = data$covariateRef,

@@ -1,4 +1,10 @@
-#' Outcome-neutral OMOP CATE data
+if (!methods::isClass("CovariateData")) {
+	methods::setClass(Class = "CovariateData")
+}
+if (!methods::isClass("CateStudySettings")) {
+	methods::setOldClass(Classes = "CateStudySettings")
+}
+#' Outcome-neutral OMOP patient-level causal effect data
 #'
 #' @slot population Treatment episodes and observation metadata.
 #' @slot outcomes Outcome events retained for later outcome selection.
@@ -7,14 +13,8 @@
 #'   numeric vectors. Population row IDs are unique, and outcome and
 #'   covariate row IDs reference the population row IDs.
 #' @export
-if (!methods::isClass("CovariateData")) {
-	methods::setClass(Class = "CovariateData")
-}
-if (!methods::isClass("CateStudySettings")) {
-	methods::setOldClass(Classes = "CateStudySettings")
-}
 methods::setClass(
-	Class = "CateData",
+	Class = "PlceData",
 	contains = "CovariateData",
 	slots = c(
 		population = "ANY",
@@ -30,14 +30,14 @@ collectTable <- function(table) {
 	dplyr::collect(table)
 }
 
-copyCateDataTable <- function(sourceTable, tableName, copiedStore) {
+copyPlceDataTable <- function(sourceTable, tableName, copiedStore) {
 	if (inherits(x = sourceTable, what = "data.frame")) {
 		return(sourceTable)
 	}
 	if (!tableName %in% names(copiedStore)) {
 		rlang::abort(
 			stringr::str_c(
-				"Copied CateData is missing the ",
+				"Copied PlceData is missing the ",
 				tableName,
 				" table."
 			)
@@ -59,7 +59,7 @@ validateRequiredColumns <- function(table, required, tableName) {
 	}
 }
 
-copyCateData <- function(data) {
+copyPlceData <- function(data) {
 	copiedStore <- Andromeda::copyAndromeda(andromeda = data)
 	ownershipTransferred <- FALSE
 	on.exit(
@@ -70,17 +70,17 @@ copyCateData <- function(data) {
 	)
 	class(copiedStore) <- "CovariateData"
 	attr(class(copiedStore), "package") <- "FeatureExtraction"
-	copiedPopulation <- copyCateDataTable(
+	copiedPopulation <- copyPlceDataTable(
 		sourceTable = data@population,
 		tableName = "population",
 		copiedStore = copiedStore
 	)
-	copiedOutcomes <- copyCateDataTable(
+	copiedOutcomes <- copyPlceDataTable(
 		sourceTable = data@outcomes,
 		tableName = "outcomes",
 		copiedStore = copiedStore
 	)
-	copiedData <- newCateData(
+	copiedData <- newPlceData(
 		covariateData = copiedStore,
 		population = copiedPopulation,
 		outcomes = copiedOutcomes,
@@ -116,7 +116,7 @@ checkIdColumn <- function(values, columnName, tableName, allowEmpty = FALSE) {
 	}
 }
 
-checkCateDataContract <- function(
+checkPlceDataContract <- function(
 	population,
 	outcomes,
 	covariateData,
@@ -242,7 +242,7 @@ closeLocalStore <- function(covariateData) {
 	invisible(NULL)
 }
 
-newCateData <- function(
+newPlceData <- function(
 	covariateData,
 	population,
 	outcomes,
@@ -250,14 +250,14 @@ newCateData <- function(
 ) {
 	tryCatch(
 		expr = {
-			checkCateDataContract(
+			checkPlceDataContract(
 				population = population,
 				outcomes = outcomes,
 				covariateData = covariateData,
 				studySettings = studySettings
 			)
 			methods::new(
-				Class = "CateData",
+				Class = "PlceData",
 				covariateData,
 				population = population,
 				outcomes = outcomes,

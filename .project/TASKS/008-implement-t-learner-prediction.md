@@ -23,7 +23,7 @@ Existing and implemented:
 
 - `TLearner$isFitted()`
 - `validateFittedState()`
-- `validateCateData()`
+- `validatePlceData()`
 - `validatePlpPredictionPopulation()`
 - `validateProbabilities()`
 - `PlpOutcomeModel$predictRisk()`
@@ -53,7 +53,7 @@ No `NAMESPACE` change or standalone prediction function is authorized.
 - Invoke both models for every requested row.
 - Assign comparator predictions to `mu0` and target predictions to `mu1`.
 - Do not add treatment covariates, split rows by observed treatment, or create
-  temporary `CateData` objects.
+  temporary `PlceData` objects.
 - Treat `predictRisk()` results as final probabilities; do not apply `plogis()`,
   clipping, or other transformations.
 - Validate both probability vectors and the resulting CATE.
@@ -73,7 +73,7 @@ No `NAMESPACE` change or standalone prediction function is authorized.
 - Valid fitted prediction succeeds.
 - Subsets, reorderings, and additional population columns are handled
   correctly.
-- Invalid or closed `CateData` is rejected.
+- Invalid or closed `PlceData` is rejected.
 - Feature-schema mismatches are rejected.
 - Missing, duplicated, fractional, non-finite, unmatched, or empty row IDs are
   rejected.

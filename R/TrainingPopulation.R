@@ -187,16 +187,16 @@ selectFirstTrainingEvents <- function(
 
 #' Derive a PLP-compatible training population for one configured outcome
 #'
-#' @param data A validated `CateData` object.
+#' @param data A validated `PlceData` object.
 #' @param outcomeId The configured outcome cohort identifier.
 #' @returns A data frame containing one row per eligible treatment episode with
 #'   `rowId`, `treatment`, `outcomeCount`, `timeAtRisk`, `daysToEvent`, and
 #'   `survivalTime` columns.
 #' @description
 #' Applies the outcome-specific risk-window, prior-outcome, follow-up, and
-#' time-at-risk rules without modifying the caller-owned `CateData` object.
+#' time-at-risk rules without modifying the caller-owned `PlceData` object.
 deriveTrainingPopulation <- function(data, outcomeId) {
-	validateCateData(
+	validatePlceData(
 		data = data,
 		purpose = "training",
 		outcomeId = outcomeId

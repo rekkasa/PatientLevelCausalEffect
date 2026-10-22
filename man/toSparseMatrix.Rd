@@ -2,12 +2,12 @@
 % Please edit documentation in R/SparseMatrix.R
 \name{toSparseMatrix}
 \alias{toSparseMatrix}
-\title{Convert \code{CateData} covariates to a sparse matrix}
+\title{Convert \code{PlceData} covariates to a sparse matrix}
 \usage{
 toSparseMatrix(data, population = NULL)
 }
 \arguments{
-\item{data}{An open, valid \code{CateData} object.}
+\item{data}{An open, valid \code{PlceData} object.}
 
 \item{population}{Optional ordered data frame of unique \code{rowId} values from
 \code{data}. When \code{NULL}, all rows in \code{data@population} are used.}
@@ -17,7 +17,7 @@ A list with \code{dataMatrix}, \code{population}, \code{covariateRef}, and
 \code{covariateMap} components. \code{dataMatrix} is a \code{Matrix::dgCMatrix}.
 }
 \description{
-Converts non-temporal, non-aggregated COO covariates in a \code{CateData} object
+Converts non-temporal, non-aggregated COO covariates in a \code{PlceData} object
 to a column-compressed sparse matrix.
 }
 \details{

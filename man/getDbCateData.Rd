@@ -2,7 +2,7 @@
 % Please edit documentation in R/GetDbCateData.R
 \name{getDbCateData}
 \alias{getDbCateData}
-\title{Extract OMOP CATE data into a local \code{CateData} object}
+\title{Extract OMOP CATE data into a local \code{PlceData} object}
 \usage{
 getDbCateData(
   connectionDetails,
@@ -36,7 +36,7 @@ getDbCateData(
 \item{tempEmulationSchema}{Optional temporary-table emulation schema.}
 }
 \value{
-An open, locally backed \code{CateData} object. The source connection
+An open, locally backed \code{PlceData} object. The source connection
 is closed before return; callers own the local Andromeda lifecycle.
 }
 \description{

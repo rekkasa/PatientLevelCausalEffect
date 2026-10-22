@@ -55,7 +55,7 @@ makeTLearnerData <- function(outcomeRowIds = c(1, 3)) {
 		outcomeDate = as.Date(rep("2020-01-06", length(outcomeRowIds))),
 		daysToEvent = rep(5L, length(outcomeRowIds))
 	)
-	OmopCate:::newCateData(
+	PatientLevelCausalEffect:::newPlceData(
 		covariateData = covariateData,
 		population = population,
 		outcomes = outcomes,
@@ -93,27 +93,27 @@ configureTLearnerForPrediction <- function(
 
 addTLearnerTreatmentCollision <- function(data, collisionType) {
 	if (collisionType == "covariateId") {
-		covariates <- OmopCate:::collectTable(data$covariates)
+		covariates <- PatientLevelCausalEffect:::collectTable(data$covariates)
 		covariates$covariateId[1] <- 999
 		data$covariates <- covariates
 	} else if (collisionType == "covariateReferenceId") {
-		covariateRef <- OmopCate:::collectTable(data$covariateRef)
+		covariateRef <- PatientLevelCausalEffect:::collectTable(data$covariateRef)
 		covariateRef$covariateId[1] <- 999
 		data$covariateRef <- covariateRef
 	} else if (collisionType == "covariateReferenceAnalysisId") {
-		covariateRef <- OmopCate:::collectTable(data$covariateRef)
+		covariateRef <- PatientLevelCausalEffect:::collectTable(data$covariateRef)
 		covariateRef$analysisId[1] <- 999
 		data$covariateRef <- covariateRef
 	} else if (collisionType == "analysisReferenceId") {
-		analysisRef <- OmopCate:::collectTable(data$analysisRef)
+		analysisRef <- PatientLevelCausalEffect:::collectTable(data$analysisRef)
 		analysisRef$analysisId[1] <- 999
 		data$analysisRef <- analysisRef
 	} else if (collisionType == "covariateReferenceName") {
-		covariateRef <- OmopCate:::collectTable(data$covariateRef)
+		covariateRef <- PatientLevelCausalEffect:::collectTable(data$covariateRef)
 		covariateRef$covariateName[1] <- "Treatment"
 		data$covariateRef <- covariateRef
 	} else if (collisionType == "analysisReferenceName") {
-		analysisRef <- OmopCate:::collectTable(data$analysisRef)
+		analysisRef <- PatientLevelCausalEffect:::collectTable(data$analysisRef)
 		analysisRef$analysisName[1] <- "Treatment"
 		data$analysisRef <- analysisRef
 	}
@@ -125,11 +125,11 @@ testthat::test_that(
 	code = {
 		cateData <- makeTLearnerData()
 		withr::defer(expr = Andromeda::close(cateData))
-		originalPopulation <- OmopCate:::collectTable(cateData@population)
-		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
-		originalCovariateRef <- OmopCate:::collectTable(cateData$covariateRef)
-		originalAnalysisRef <- OmopCate:::collectTable(cateData$analysisRef)
-		originalOutcomes <- OmopCate:::collectTable(cateData@outcomes)
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
+		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
+		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(cateData$analysisRef)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(cateData@outcomes)
 		targetModelSettings <- makeTLearnerModelSettings(identifier = "target")
 		comparatorModelSettings <- makeTLearnerModelSettings(
 			identifier = "comparator"
@@ -166,7 +166,7 @@ testthat::test_that(
 			logCateEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			splitData = function(plpData, population, splitSettings) {
@@ -266,23 +266,23 @@ testthat::test_that(
 		)
 		testthat::expect_false(object = any(containsTreatment))
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(cateData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
 			expected = originalCovariates
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariateRef),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariateRef),
 			expected = originalCovariateRef
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$analysisRef),
+			object = PatientLevelCausalEffect:::collectTable(cateData$analysisRef),
 			expected = originalAnalysisRef
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData@outcomes),
+			object = PatientLevelCausalEffect:::collectTable(cateData@outcomes),
 			expected = originalOutcomes
 		)
 		testthat::expect_silent(object = dplyr::collect(cateData$covariates))
@@ -551,7 +551,7 @@ testthat::test_that(
 				logCateEvent = function(level, event, fields) {
 					events <<- c(events, event)
 				},
-				.package = "OmopCate"
+				.package = "PatientLevelCausalEffect"
 			)
 			testthat::local_mocked_bindings(
 				splitData = function(plpData, population, splitSettings) {
@@ -705,7 +705,7 @@ testthat::test_that(
 			logCateEvent = function(level, event, fields) {
 				rlang::abort("simulated logging failure")
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			splitData = function(plpData, population, splitSettings) {
@@ -756,7 +756,7 @@ testthat::test_that(
 			logCateEvent = function(level, event, fields) {
 				rlang::abort("simulated logging failure")
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			splitData = function(plpData, population, splitSettings) {
@@ -819,16 +819,16 @@ testthat::test_that(
 		comparatorCalls <- list()
 		targetCalls <- list()
 		events <- character()
-		originalPopulation <- OmopCate:::collectTable(cateData@population)
-		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
-		originalCovariateRef <- OmopCate:::collectTable(cateData$covariateRef)
-		originalAnalysisRef <- OmopCate:::collectTable(cateData$analysisRef)
-		originalOutcomes <- OmopCate:::collectTable(cateData@outcomes)
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
+		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
+		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(cateData$analysisRef)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(cateData@outcomes)
 		testthat::local_mocked_bindings(
 			logCateEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		configureTLearnerForPrediction(
 			learner = learner,
@@ -836,7 +836,7 @@ testthat::test_that(
 				comparatorCalls[[length(comparatorCalls) + 1L]] <<- list(
 					data = data,
 					population = population,
-					covariateIds = OmopCate:::collectTable(data$covariates)$covariateId
+					covariateIds = PatientLevelCausalEffect:::collectTable(data$covariates)$covariateId
 				)
 				c(0.30, 0.10)
 			},
@@ -844,7 +844,7 @@ testthat::test_that(
 				targetCalls[[length(targetCalls) + 1L]] <<- list(
 					data = data,
 					population = population,
-					covariateIds = OmopCate:::collectTable(data$covariates)$covariateId
+					covariateIds = PatientLevelCausalEffect:::collectTable(data$covariates)$covariateId
 				)
 				c(0.20, 0.25)
 			}
@@ -891,23 +891,23 @@ testthat::test_that(
 			testthat::expect_false(object = 999 %in% call$covariateIds)
 		}
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(cateData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
 			expected = originalCovariates
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariateRef),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariateRef),
 			expected = originalCovariateRef
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$analysisRef),
+			object = PatientLevelCausalEffect:::collectTable(cateData$analysisRef),
 			expected = originalAnalysisRef
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData@outcomes),
+			object = PatientLevelCausalEffect:::collectTable(cateData@outcomes),
 			expected = originalOutcomes
 		)
 		testthat::expect_identical(
@@ -978,7 +978,7 @@ testthat::test_that(
 		testthat::expect_identical(object = targetCallCount, expected = 0L)
 		invalidData <- makeTLearnerData()
 		withr::defer(expr = Andromeda::close(invalidData))
-		invalidDataPopulation <- OmopCate:::collectTable(invalidData@population)
+		invalidDataPopulation <- PatientLevelCausalEffect:::collectTable(invalidData@population)
 		invalidDataPopulation$treatment[1] <- 2L
 		invalidData@population <- invalidDataPopulation
 		testthat::expect_error(
@@ -1075,7 +1075,7 @@ testthat::test_that(
 		testthat::expect_identical(object = predictionCalls, expected = c(2L, 1L))
 		mismatchedData <- makeTLearnerData()
 		withr::defer(expr = Andromeda::close(mismatchedData))
-		mismatchedCovariateRef <- OmopCate:::collectTable(
+		mismatchedCovariateRef <- PatientLevelCausalEffect:::collectTable(
 			mismatchedData$covariateRef
 		)
 		mismatchedData$covariateRef <- rbind(
@@ -1179,7 +1179,7 @@ testthat::test_that(
 			logCateEvent = function(level, event, fields) {
 				rlang::abort("simulated logging failure")
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::expect_error(
 			object = learner$predict(
@@ -1232,17 +1232,17 @@ testthat::test_that(
 			)
 		)
 		learner <- createCateLearner(cateSettings = settings)
-		originalPopulation <- OmopCate:::collectTable(cateData@population)
-		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
-		originalCovariateRef <- OmopCate:::collectTable(cateData$covariateRef)
-		originalAnalysisRef <- OmopCate:::collectTable(cateData$analysisRef)
-		originalOutcomes <- OmopCate:::collectTable(cateData@outcomes)
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
+		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
+		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(cateData$analysisRef)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(cateData@outcomes)
 		events <- character()
 		testthat::local_mocked_bindings(
 			logCateEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		configureTLearnerForPrediction(
 			learner = learner,
@@ -1268,23 +1268,23 @@ testthat::test_that(
 		)
 
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(cateData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
 			expected = originalCovariates
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariateRef),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariateRef),
 			expected = originalCovariateRef
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$analysisRef),
+			object = PatientLevelCausalEffect:::collectTable(cateData$analysisRef),
 			expected = originalAnalysisRef
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData@outcomes),
+			object = PatientLevelCausalEffect:::collectTable(cateData@outcomes),
 			expected = originalOutcomes
 		)
 		testthat::expect_identical(

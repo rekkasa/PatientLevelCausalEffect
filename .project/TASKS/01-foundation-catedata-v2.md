@@ -2,7 +2,7 @@
 
 ## Overview
 
-Continue only the unfinished `CateData` construction and extraction work from
+Continue only the unfinished `PlceData` construction and extraction work from
 `01-foundation-catedata.md`; the completed package foundation, settings, SQL,
 and prior fixes remain unchanged. Cycle 3 deadlocked because its fix correctly
 switched to supported Andromeda `$`/`[[` table access and assignment, but left
@@ -37,14 +37,14 @@ directory exists, and no vignette will be created.
 ## File Layout
 
 ```text
-OmopCate/
+PatientLevelCausalEffect/
 ├── R/
 │   ├── cate-data-class.R                    (modify)
 │   └── get-db-cate-data.R                   (modify)
 ├── tests/
 │   └── testthat/
 │       ├── helper-load.R                    (modify)
-│       ├── test-cate-data.R                 (modify)
+│       ├── test-plce-data.R                 (modify)
 │       └── test-get-db-cate-data.R          (modify)
 └── README.md                                (new)
 ```
@@ -56,12 +56,12 @@ part of this continuation.
 
 ### `R/cate-data-class.R` — Modify
 
-**Responsibility**: Align the existing `CateData` identifier representation
+**Responsibility**: Align the existing `PlceData` identifier representation
 with FeatureExtraction/Andromeda while retaining all semantic key checks.
 
-**Interface Contract — exported S4 `CateData` class**
+**Interface Contract — exported S4 `PlceData` class**
 
-- `CateData` continues to extend `FeatureExtraction::CovariateData` and to add
+- `PlceData` continues to extend `FeatureExtraction::CovariateData` and to add
   `population`, `outcomes`, and `studySettings` slots.
 - `population$rowId`, `population$subjectId`,
   `population$cohortDefinitionId`, `outcomes$rowId`, `outcomes$outcomeId`,
@@ -87,7 +87,7 @@ check_id_column <- function(
 )
 ```
 
-1. Collect each lazy table exactly once in `check_cate_data_contract()`.
+1. Collect each lazy table exactly once in `check_plce_data_contract()`.
 2. For each identifier column, pass the collected vector to
    `check_id_column()`.
 3. Require an unclassed base-R double vector; explicitly reject
@@ -103,7 +103,7 @@ check_id_column <- function(
 Internal constructor:
 
 ```r
-new_cate_data <- function(
+new_plce_data <- function(
   covariate_data,
   population,
   outcomes,
@@ -112,7 +112,7 @@ new_cate_data <- function(
 ```
 
 1. Validate the revised numeric-ID contract before S4 promotion.
-2. Promote the same open `CovariateData` store to `CateData` and attach the
+2. Promote the same open `CovariateData` store to `PlceData` and attach the
    existing lazy population/outcome tables and settings.
 3. Close the local store and preserve the original condition if validation or
    promotion fails.
@@ -164,7 +164,7 @@ Args:
 
 Returns:
 
-- `CateData` (S4): one open caller-owned Andromeda store whose population,
+- `PlceData` (S4): one open caller-owned Andromeda store whose population,
   outcome, and sparse-covariate identifiers are aligned finite whole-valued
   numerics; the source connection and temporary source table are closed.
 
@@ -208,7 +208,7 @@ The exact condition was machine-verified with an independent base-R
    `CovariateData` store.
 6. Assign numeric population and outcome data frames through the supported
    Andromeda `$<-` API, retrieve their lazy handles through `$`, and construct
-   `CateData` with `new_cate_data()`.
+   `PlceData` with `new_plce_data()`.
 7. Preserve the existing deferred source-table drop, disconnect, local-store
    cleanup, and ownership-transfer sequence.
 
@@ -220,7 +220,7 @@ FeatureExtraction integration arguments that Cycle 3 did not exercise.
 - In `helper-load.R`, build all ID columns with ordinary whole-valued numeric
   vectors, not `bit64::as.integer64()`. Add a covariate-settings fixture with
   the real `covariateSettings` class.
-- In `test-cate-data.R`, verify successful construction preserves exact IDs
+- In `test-plce-data.R`, verify successful construction preserves exact IDs
   after Andromeda round trips; cover missing, fractional, non-finite, and
   explicitly `integer64` IDs as contract failures; retain uniqueness,
   treatment, foreign-key, S4 inheritance, and cleanup assertions.
@@ -252,7 +252,7 @@ DatabaseConnector::querySql()
        +-> outcome SQL -> numeric-keyed outcome data frame
   -> supported Andromeda assignment of population and outcomes
   -> numeric whole-value, uniqueness, and foreign-key validation
-  -> CateData sharing the CovariateData store
+  -> PlceData sharing the CovariateData store
   -> source temporary table dropped and source connection disconnected
 ```
 
@@ -282,11 +282,11 @@ stored by the pinned HADES APIs.
 
 ### Phase 2 — Write tests
 
-8. [x] [TEST] `test-cate-data.R`: test `new_cate_data()` accepts exact numeric
+8. [x] [TEST] `test-plce-data.R`: test `new_plce_data()` accepts exact numeric
    fixtures and preserves IDs through Andromeda storage.
-9. [x] [TEST] `test-cate-data.R`: test `new_cate_data()` rejects missing,
+9. [x] [TEST] `test-plce-data.R`: test `new_plce_data()` rejects missing,
    fractional, non-finite, integer64, duplicate, and out-of-domain IDs.
-10. [x] [TEST] `test-cate-data.R`: test `new_cate_data()` retains S4 inheritance
+10. [x] [TEST] `test-plce-data.R`: test `new_plce_data()` retains S4 inheritance
     and closes an owned partial store after failure.
 11. [x] [TEST] `test-get-db-cate-data.R`: test `getDbCateData()` validates the
     actual `covariateSettings` class before connecting.
@@ -298,7 +298,7 @@ stored by the pinned HADES APIs.
 
 ### Phase 3 — Verify tests
 
-14. [x] [TEST] `test-cate-data.R`: run `testthat::test_file()` and verify all
+14. [x] [TEST] `test-plce-data.R`: run `testthat::test_file()` and verify all
     pass.
 15. [x] [TEST] `test-get-db-cate-data.R`: run `testthat::test_file()` and verify
     all pass.
@@ -320,10 +320,10 @@ stored by the pinned HADES APIs.
 
 ### Cycle 1 (of 3)
 #### Code Bugs
-test-cate-data.R:8 — new_cate_data() expected a CateData, got an invalid S4
+test-plce-data.R:8 — new_plce_data() expected a PlceData, got an invalid S4
 object because the CateStudySettings value cannot occupy the list studySettings
 slot.
-test-get-db-cate-data.R:84 — getDbCateData() expected a CateData, got the same
+test-get-db-cate-data.R:84 — getDbCateData() expected a PlceData, got the same
 invalid S4 studySettings-slot error.
 test-get-db-cate-data.R:162 — getDbCateData() expected aligned numeric IDs, got
 the same invalid S4 studySettings-slot error before return.
@@ -345,9 +345,9 @@ None.
 None.
 
 ## Code Bug Fixes (Cycle 1)
-1. [x] Fix: make the `CateData` S4 `studySettings` slot accept the contracted
-   `CateStudySettings` value (`test-cate-data.R:8`).
-2. [x] Fix: make `getDbCateData()` construct `CateData` without the invalid
+1. [x] Fix: make the `PlceData` S4 `studySettings` slot accept the contracted
+   `CateStudySettings` value (`test-plce-data.R:8`).
+2. [x] Fix: make `getDbCateData()` construct `PlceData` without the invalid
    `studySettings` slot error (`test-get-db-cate-data.R:84`).
 3. [x] Fix: allow `getDbCateData()` to return aligned numeric IDs after valid
     construction (`test-get-db-cate-data.R:162`).

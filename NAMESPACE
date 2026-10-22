@@ -8,7 +8,13 @@ export(createSLearnerSettings)
 export(createTLearnerSettings)
 export(getDbCateData)
 export(toSparseMatrix)
+exportClasses(PlceData)
 importClassesFrom(FeatureExtraction,CovariateData)
+importFrom(DBI,
+  dbExecute,
+  dbWithTransaction
+)
+importFrom(R6,R6Class)
 importFrom(glmnet,
   cv.glmnet,
   glmnet

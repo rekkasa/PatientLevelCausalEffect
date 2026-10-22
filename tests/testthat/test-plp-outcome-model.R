@@ -44,7 +44,7 @@ makeOutcomeModelData <- function(covariateIds = c(101, 102)) {
 		outcomeDate = as.Date(c("2020-01-06", "2020-01-06")),
 		daysToEvent = c(5L, 5L)
 	)
-	OmopCate:::newCateData(
+	PatientLevelCausalEffect:::newPlceData(
 		covariateData = covariateData,
 		population = population,
 		outcomes = outcomes,
@@ -88,7 +88,7 @@ testthat::test_that(
 			modelSettings = modelSettings,
 			hyperParameterSettings = hyperParameterSettings
 		)
-		model <- OmopCate:::PlpOutcomeModel$new(outcomeModelSettings = settings)
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(outcomeModelSettings = settings)
 		testthat::expect_false(object = model$isFitted())
 		testthat::expect_identical(
 			object = model$getSettings(),
@@ -96,19 +96,19 @@ testthat::test_that(
 		)
 		opaqueSettings <- structure(list(), class = "modelSettings")
 		testthat::expect_identical(
-			object = OmopCate:::PlpOutcomeModel$new(
+			object = PatientLevelCausalEffect:::PlpOutcomeModel$new(
 				outcomeModelSettings = createPlpOutcomeModelSettings(modelSettings = opaqueSettings)
 			)$getSettings()$modelSettings,
 			expected = opaqueSettings
 		)
 		testthat::expect_error(
-			object = OmopCate:::PlpOutcomeModel$new(
+			object = PatientLevelCausalEffect:::PlpOutcomeModel$new(
 				outcomeModelSettings = list()
 			),
 			regexp = "outcomeModelSettings"
 		)
 		testthat::expect_error(
-			object = OmopCate:::PlpOutcomeModel$new(
+			object = PatientLevelCausalEffect:::PlpOutcomeModel$new(
 				outcomeModelSettings = modelSettings
 			),
 			regexp = "outcomeModelSettings"
@@ -116,7 +116,7 @@ testthat::test_that(
 		wrongBackend <- settings
 		wrongBackend$backend <- "glmnet"
 		testthat::expect_error(
-			object = OmopCate:::PlpOutcomeModel$new(outcomeModelSettings = wrongBackend),
+			object = PatientLevelCausalEffect:::PlpOutcomeModel$new(outcomeModelSettings = wrongBackend),
 			regexp = "outcomeModelSettings"
 		)
 	}
@@ -129,7 +129,7 @@ testthat::test_that(
 		withr::defer(expr = Andromeda::close(cateData))
 		population <- makeOutcomeModelPopulation()
 		originalPopulation <- population
-		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
 		fitArguments <- NULL
 		saveArguments <- NULL
 		splitPopulation <- NULL
@@ -170,7 +170,7 @@ testthat::test_that(
 		)
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)
@@ -223,7 +223,7 @@ testthat::test_that(
 		)
 		testthat::expect_identical(object = population, expected = originalPopulation)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
 			expected = originalCovariates
 		)
 	}
@@ -257,7 +257,7 @@ testthat::test_that(
 		)
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)
@@ -307,7 +307,7 @@ testthat::test_that(
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		dir.create(outputDirectory)
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings(),
 				hyperParameterSettings = explicitHyperParameters
@@ -334,7 +334,7 @@ testthat::test_that(
 		cateData <- makeOutcomeModelData()
 		withr::defer(expr = Andromeda::close(cateData))
 		population <- makeOutcomeModelPopulation()
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)
@@ -417,7 +417,7 @@ testthat::test_that(
 		)
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)
@@ -475,7 +475,7 @@ testthat::test_that(
 		)
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)
@@ -574,7 +574,7 @@ testthat::test_that(
 		withr::defer(expr = unlink(firstDirectory, recursive = TRUE))
 		withr::defer(expr = unlink(secondDirectory, recursive = TRUE))
 		withr::defer(expr = unlink(thirdDirectory, recursive = TRUE))
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)
@@ -626,7 +626,7 @@ testthat::test_that(
 			logCateEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			splitData = function(plpData, population, splitSettings) {
@@ -652,7 +652,7 @@ testthat::test_that(
 		)
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)
@@ -674,7 +674,7 @@ testthat::test_that(
 			),
 			regexp = "columns"
 		)
-		unfittedModel <- OmopCate:::PlpOutcomeModel$new(
+		unfittedModel <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)
@@ -707,7 +707,7 @@ testthat::test_that(
 	code = {
 		cateData <- makeOutcomeModelData()
 		withr::defer(expr = Andromeda::close(cateData))
-		covariates <- OmopCate:::collectTable(cateData$covariates)
+		covariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
 		covariateValues <- c(-2, -1, 1, 2)
 		selectedCovariate <- covariates$covariateId == 101
 		covariates$covariateValue[selectedCovariate] <-
@@ -737,7 +737,7 @@ testthat::test_that(
 			savePlpModel = function(plpModel, dirPath) invisible(NULL),
 			.package = "PatientLevelPrediction"
 		)
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(modelSettings = modelSettings)
 		)
 		outputDirectory <- tempfile(pattern = "plp-logistic-")
@@ -749,7 +749,7 @@ testthat::test_that(
 			expected = stats::plogis(q = 0.8 * rev(covariateValues) - 0.4)
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
 			expected = covariates
 		)
 	}
@@ -785,7 +785,7 @@ testthat::test_that(
 			},
 			.package = "PatientLevelPrediction"
 		)
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)
@@ -820,7 +820,7 @@ testthat::test_that(
 		population <- makeOutcomeModelPopulation()
 		testthat::local_mocked_bindings(
 			logCateEvent = function(...) rlang::abort("logger failed"),
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			savePlpModel = function(plpModel, dirPath) invisible(NULL),
@@ -843,7 +843,7 @@ testthat::test_that(
 		)
 		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		model <- OmopCate:::PlpOutcomeModel$new(
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
 			outcomeModelSettings = createPlpOutcomeModelSettings(
 				modelSettings = makeOutcomeModelSettings()
 			)

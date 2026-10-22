@@ -18,7 +18,7 @@ treatment arms while a one-arm T-learner subset remains valid for the adapter.
 
 ## Dependencies
 
-The planned implementation relies on the existing `CateData`, model-settings,
+The planned implementation relies on the existing `PlceData`, model-settings,
 hyperparameter-settings, training-population, feature-schema, row-ID,
 probability-validation, and logging utilities, plus `R6`,
 `PatientLevelPrediction`, and `ParallelLogger`.
@@ -54,7 +54,7 @@ authorized by this batch.
   validation rule except the requirement that both values occur in
   `treatment`. This supports one-arm populations already selected by a
   T-learner; it does not select an arm or relax outcome-class validation.
-- Preserve caller-owned `CateData` and population inputs.
+- Preserve caller-owned `PlceData` and population inputs.
 - Create a missing output directory, allow an empty existing directory, and
   reject a populated directory before calling PLP.
 - Retain fitted state, training feature schema, and training risk horizon only

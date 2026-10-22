@@ -5,7 +5,7 @@
 #' @keywords internal
 #' @importFrom glmnet glmnet cv.glmnet
 #' @param outcomeModelSettings A `GlmnetOutcomeModelSettings` specification.
-#' @param data Open learner-prepared `CateData`.
+#' @param data Open learner-prepared `PlceData`.
 #' @param population Ordered data frame containing unique rowId values. Binary
 #'   fitting additionally requires the derived training-population columns.
 #' @param outputDirectory New or empty directory receiving model.rds.
@@ -41,7 +41,7 @@ GlmnetOutcomeModel <- R6::R6Class(
 			)
 			tryCatch(
 				expr = {
-					validateCateData(data = data, purpose = "prediction")
+					validatePlceData(data = data, purpose = "prediction")
 					validateOutcomeModelPredictionPopulation(data = data, population = population)
 					settings <- private$settings
 					if (identical(settings$outcomeType, "binary")) {
@@ -132,7 +132,7 @@ GlmnetOutcomeModel <- R6::R6Class(
 			tryCatch(
 				expr = {
 					validateFittedState(isFitted = self$isFitted())
-					validateCateData(data = data, purpose = "prediction")
+					validatePlceData(data = data, purpose = "prediction")
 					validateOutcomeModelPredictionPopulation(data = data, population = population)
 					validateFeatureSchema(
 						covariateRef = data$covariateRef, featureSchema = private$featureSchema

@@ -1,4 +1,4 @@
 library(testthat)
-library(OmopCate)
+library(PatientLevelCausalEffect)
 
-test_check("OmopCate")
+test_check("PatientLevelCausalEffect")

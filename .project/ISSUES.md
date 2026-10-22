@@ -16,7 +16,7 @@
   environment was repaired before Cycle 2.
 - Cycle 2 found five code bugs; the Bugfixer addressed validation, table
   access, SQL parameter rendering, and local table assignment.
-- Cycle 3 still fails in `new_cate_data()` and `getDbCateData()` because valid
+- Cycle 3 still fails in `new_plce_data()` and `getDbCateData()` because valid
   fixtures are rejected for `integer64` row-ID contract checks.
 - The absolute three-cycle test limit has been reached; no Cycle 4 is allowed.
 

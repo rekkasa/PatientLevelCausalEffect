@@ -26,7 +26,7 @@ makeSparseMatrixData <- function() {
 		observationPeriodEndDate = as.Date(rep("2020-01-31", 3)),
 		followUpEndDate = as.Date(rep("2020-01-20", 3))
 	)
-	OmopCate:::newCateData(
+	PatientLevelCausalEffect:::newPlceData(
 		covariateData = covariateData,
 		population = population,
 		outcomes = makeOutcomes(),
@@ -98,7 +98,7 @@ testthat::test_that(
 	code = {
 		cateData <- makeSparseMatrixData()
 		withr::defer(expr = Andromeda::close(cateData))
-		covariates <- OmopCate:::collectTable(cateData$covariates)
+		covariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
 		cateData$covariates <- covariates[0, , drop = FALSE]
 
 		result <- toSparseMatrix(data = cateData)
@@ -108,7 +108,7 @@ testthat::test_that(
 			object = as.matrix(result$dataMatrix),
 			expected = matrix(data = 0, nrow = 3L, ncol = 3L)
 		)
-		covariateRef <- OmopCate:::collectTable(cateData$covariateRef)
+		covariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
 		cateData$covariateRef <- covariateRef[0, , drop = FALSE]
 		result <- toSparseMatrix(data = cateData)
 		testthat::expect_equal(object = dim(result$dataMatrix), expected = c(3L, 0L))
@@ -147,7 +147,7 @@ testthat::test_that(
 			),
 			regexp = "population\\$rowId must reference rows in data"
 		)
-		covariates <- OmopCate:::collectTable(cateData$covariates)
+		covariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
 		covariates$covariateValue[1] <- NA_real_
 		cateData$covariates <- covariates
 		testthat::expect_error(
@@ -179,29 +179,29 @@ testthat::test_that(
 	code = {
 		cateData <- makeSparseMatrixData()
 		withr::defer(expr = Andromeda::close(cateData))
-		originalPopulation <- OmopCate:::collectTable(cateData@population)
-		originalOutcomes <- OmopCate:::collectTable(cateData@outcomes)
-		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
-		originalCovariateRef <- OmopCate:::collectTable(cateData$covariateRef)
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(cateData@outcomes)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
+		originalCovariateRef <- PatientLevelCausalEffect:::collectTable(cateData$covariateRef)
 		attr(cateData, "metaData") <- list(source = "test")
 		originalMetadata <- attr(cateData, "metaData")
 
 		toSparseMatrix(data = cateData)
 
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(cateData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData@outcomes),
+			object = PatientLevelCausalEffect:::collectTable(cateData@outcomes),
 			expected = originalOutcomes
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
 			expected = originalCovariates
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariateRef),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariateRef),
 			expected = originalCovariateRef
 		)
 		testthat::expect_identical(
@@ -210,7 +210,7 @@ testthat::test_that(
 		)
 		testthat::expect_true(object = Andromeda::isValidAndromeda(cateData))
 
-		covariates <- OmopCate:::collectTable(cateData$covariates)
+		covariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
 		covariates$covariateId[1] <- 999
 		cateData$covariates <- covariates
 		testthat::expect_error(

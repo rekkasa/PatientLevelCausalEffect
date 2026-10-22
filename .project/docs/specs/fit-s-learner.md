@@ -43,11 +43,11 @@ standalone `fitSLearner()` or `trainSLearner()` function.
 
 #### `data`
 
-An open, valid `CateData` object.
+An open, valid `PlceData` object.
 
 It must:
 
-- satisfy the training `CateData` contract;
+- satisfy the training `PlceData` contract;
 - contain both treatment arms;
 - contain the outcome configured in the learner settings;
 - not already contain the reserved treatment covariate or metadata.
@@ -73,14 +73,14 @@ The loadable PLP model is saved under:
 
 #### `data`
 
-An open, valid `CateData` object with a covariate-ID schema compatible with the
+An open, valid `PlceData` object with a covariate-ID schema compatible with the
 training data before treatment preparation.
 
 Its observed treatment assignments and outcome records are not used to
 calculate predictions. It must not already contain the reserved treatment
 covariate.
 
-Because the current `CateData` class structurally includes treatment and
+Because the current `PlceData` class structurally includes treatment and
 outcome tables, those tables must still satisfy its general validity contract.
 
 #### `population`
@@ -100,7 +100,7 @@ Observed treatment, outcome, or time-at-risk columns are not required.
 
 #### `data`
 
-An open, valid, treatment-prepared `CateData` object containing the canonical
+An open, valid, treatment-prepared `PlceData` object containing the canonical
 treatment feature:
 
 - covariate ID `999`;
@@ -164,7 +164,7 @@ Returns one nonmissing logical value:
 
 ### `setTreatment()`
 
-Returns a new open `CateData` object backed by an independent store. The
+Returns a new open `PlceData` object backed by an independent store. The
 supplied object remains unchanged and open.
 
 The caller owns the returned object and must close it.
@@ -176,13 +176,13 @@ The caller owns the returned object and must close it.
 - `SLearner` and `MetaLearner`
 - `SLearnerSettings`
 - `validateLearnerSettings()`
-- `validateCateData()`
+- `validatePlceData()`
 - `deriveTrainingPopulation()`
 - `addTreatmentAsCovariate()`
 - `PlpOutcomeModel`
 - `validateProbabilities()`
 - `validateFittedState()`
-- `copyCateData()`
+- `copyPlceData()`
 - `logCateEvent()`
 
 ### External dependencies
@@ -356,7 +356,7 @@ The unsupported-interaction notice is an R warning, not merely a log event.
 - Positivity, overlap, leakage, or causal-validity diagnostics.
 - Automated predictive-performance reports.
 - CATE uncertainty intervals or plots.
-- Exposing or retaining prepared training `CateData`.
+- Exposing or retaining prepared training `PlceData`.
 - `getData()`.
 - Automatically reloading a complete fitted `SLearner`.
 - Persisting learner settings, feature-preparation behavior, or fitted learner
@@ -388,7 +388,7 @@ The unsupported-interaction notice is an R warning, not merely a log event.
 - Model-performance assessment requires an appropriate validation design and
   remains the analyst's responsibility.
 - Prediction outcomes and observed treatment assignments are computationally
-  unnecessary, although the current `CateData` class still structurally
+  unnecessary, although the current `PlceData` class still structurally
   contains those tables.
 
 ---

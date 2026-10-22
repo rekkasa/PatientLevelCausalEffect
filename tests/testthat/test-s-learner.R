@@ -66,7 +66,7 @@ makeSLearnerData <- function(covariateIds = c(101, 102)) {
 		outcomeDate = as.Date(c("2020-01-06", "2020-01-06")),
 		daysToEvent = c(5L, 5L)
 	)
-	OmopCate:::newCateData(
+	PatientLevelCausalEffect:::newPlceData(
 		covariateData = covariateData,
 		population = population,
 		outcomes = outcomes,
@@ -92,8 +92,8 @@ testthat::test_that(
 	code = {
 		cateData <- makeSLearnerData()
 		withr::defer(expr = Andromeda::close(cateData))
-		originalPopulation <- OmopCate:::collectTable(cateData@population)
-		originalCovariates <- OmopCate:::collectTable(cateData$covariates)
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(cateData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(cateData$covariates)
 		fitContainsTreatment <- FALSE
 		savedPath <- NULL
 		events <- character()
@@ -102,7 +102,7 @@ testthat::test_that(
 			logCateEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			splitData = function(plpData, population, splitSettings) {
@@ -179,11 +179,11 @@ testthat::test_that(
 		)
 		testthat::expect_true(object = file.exists(file.path(savedPath, "mock-model")))
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData@population),
+			object = PatientLevelCausalEffect:::collectTable(cateData@population),
 			expected = originalPopulation
 		)
 		testthat::expect_identical(
-			object = OmopCate:::collectTable(cateData$covariates),
+			object = PatientLevelCausalEffect:::collectTable(cateData$covariates),
 			expected = originalCovariates
 		)
 

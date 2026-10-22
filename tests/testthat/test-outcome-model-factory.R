@@ -1,13 +1,13 @@
 testthat::test_that(desc = "outcome model factory dispatches validated settings without fitting", code = {
-	plpSettings <- OmopCate:::createPlpOutcomeModelSettings(
+	plpSettings <- PatientLevelCausalEffect:::createPlpOutcomeModelSettings(
 		modelSettings = structure(.Data = list(), class = "modelSettings")
 	)
 	for (settings in list(
 		plpSettings,
-		OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.1),
-		OmopCate:::createGlmnetOutcomeModelSettings(outcomeType = "continuous")
+		PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.1),
+		PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(outcomeType = "continuous")
 	)) {
-		model <- OmopCate:::createOutcomeModel(outcomeModelSettings = settings)
+		model <- PatientLevelCausalEffect:::createOutcomeModel(outcomeModelSettings = settings)
 		testthat::expect_s3_class(
 			object = model,
 			class = if (settings$backend == "plp") {
@@ -18,14 +18,14 @@ testthat::test_that(desc = "outcome model factory dispatches validated settings 
 		)
 		testthat::expect_false(model$isFitted())
 		testthat::expect_identical(object = model$getSettings(), expected = settings)
-		other <- OmopCate:::createOutcomeModel(outcomeModelSettings = settings)
+		other <- PatientLevelCausalEffect:::createOutcomeModel(outcomeModelSettings = settings)
 		testthat::expect_false(identical(x = model, y = other))
 	}
 })
 
 testthat::test_that(desc = "outcome model factory rejects malformed and ambiguous specifications", code = {
-	glmnetSettings <- OmopCate:::createGlmnetOutcomeModelSettings(lambda = 0.1)
-	plpSettings <- OmopCate:::createPlpOutcomeModelSettings(
+	glmnetSettings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.1)
+	plpSettings <- PatientLevelCausalEffect:::createPlpOutcomeModelSettings(
 		modelSettings = structure(.Data = list(), class = "modelSettings")
 	)
 	invalidSettings <- list(
@@ -71,7 +71,7 @@ testthat::test_that(desc = "outcome model factory rejects malformed and ambiguou
 	}
 	for (settings in invalidSettings) {
 		testthat::expect_error(
-			object = OmopCate:::createOutcomeModel(outcomeModelSettings = settings),
+			object = PatientLevelCausalEffect:::createOutcomeModel(outcomeModelSettings = settings),
 			regexp = "outcomeModelSettings"
 		)
 	}

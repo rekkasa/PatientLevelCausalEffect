@@ -7,7 +7,7 @@ Fits an S-Learner model.
 fitSLearner(data, settings, outcomeId, outputDirectory)
 
 ## Inputs
-- data: An object of class `CateData`.
+- data: An object of class `PlceData`.
 - settings: An object of class `SLearnerSettings`.
 - outcomeId: An integer, the id of the outcome we are developing the predictions
 - outputDirectory: The location the model will be stored.
@@ -18,7 +18,7 @@ An object of class `SLearner`. Contains the follwing methods
 - fit(): Trains the S-learner model.
 - predict(): Predicts conditional average treatment effect for dataset.
 - getModel(): Returns the trained model of class `OutcomeModel`.
-- getData(): Returns the object of class `CateData` the model was trained on.
+- getData(): Returns the object of class `PlceData` the model was trained on.
 
 ## Dependencies
 
@@ -42,7 +42,7 @@ An object of class `SLearner`. Contains the follwing methods
 
 Inputs:
 
-- data: object of class `CateData`.
+- data: object of class `PlceData`.
 - model: variable created from `SLearner$getModel()`.
 - population: a `data.frame` with columns:
     - rowId
@@ -68,7 +68,7 @@ How it works:
 #### setTreatment(data, setTo)
 
 This is a helper function, not exported. It receives an object `data` of class
-`CateData` and sets the treatment variable to the value of input `setTo`.
+`PlceData` and sets the treatment variable to the value of input `setTo`.
 
 > **IMPORTANT:** 
 >
@@ -76,7 +76,7 @@ This is a helper function, not exported. It receives an object `data` of class
 > in place. The function returns the updated copy of cateData.
 
 - Runs validations on input:
-    - `data` must be of class `CateData` and must have a covariate named Treatment.
+    - `data` must be of class `PlceData` and must have a covariate named Treatment.
     - `setTo`: For now it must be 0 or 1.
 
 

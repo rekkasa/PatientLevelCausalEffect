@@ -2,13 +2,13 @@ testthat::test_that(
 	desc = "low-level ID and binary validators enforce numeric domains",
 	code = {
 		testthat::expect_invisible(
-			OmopCate:::validateRowIds(
+			PatientLevelCausalEffect:::validateRowIds(
 				rowIds = c(2, 1),
 				argumentName = "rowIds"
 			)
 		)
 		testthat::expect_invisible(
-			OmopCate:::validateBinaryValues(
+			PatientLevelCausalEffect:::validateBinaryValues(
 				values = c(0L, 1L),
 				argumentName = "labels"
 			)
@@ -18,7 +18,7 @@ testthat::test_that(
 			.x = invalidIds,
 			.f = function(value) {
 				testthat::expect_error(
-					object = OmopCate:::validateRowIds(
+					object = PatientLevelCausalEffect:::validateRowIds(
 						rowIds = value,
 						argumentName = "rowIds"
 					),
@@ -27,7 +27,7 @@ testthat::test_that(
 			}
 		)
 		testthat::expect_error(
-			object = OmopCate:::validateRowIds(
+			object = PatientLevelCausalEffect:::validateRowIds(
 				rowIds = bit64::as.integer64(c(1, 2)),
 				argumentName = "rowIds"
 			),
@@ -38,7 +38,7 @@ testthat::test_that(
 			.x = invalidLabels,
 			.f = function(value) {
 				testthat::expect_error(
-					object = OmopCate:::validateBinaryValues(
+					object = PatientLevelCausalEffect:::validateBinaryValues(
 						values = value,
 						argumentName = "labels"
 					),
@@ -53,33 +53,33 @@ testthat::test_that(
 	desc = "feature schemas sort IDs and require exact compatibility",
 	code = {
 		reference <- tibble::tibble(covariateId = c(20, 10))
-		schema <- OmopCate:::createFeatureSchema(covariateRef = reference)
+		schema <- PatientLevelCausalEffect:::createFeatureSchema(covariateRef = reference)
 		testthat::expect_identical(
 			object = schema$covariateIds,
 			expected = c(10, 20)
 		)
 		testthat::expect_s3_class(object = schema, class = "CateFeatureSchema")
 		testthat::expect_invisible(
-			OmopCate:::validateFeatureSchema(
+			PatientLevelCausalEffect:::validateFeatureSchema(
 				covariateRef = reference,
 				featureSchema = schema
 			)
 		)
 		testthat::expect_error(
-			object = OmopCate:::createFeatureSchema(
+			object = PatientLevelCausalEffect:::createFeatureSchema(
 				covariateRef = tibble::tibble(covariateId = c(1, 1))
 			),
 			regexp = "covariateId"
 		)
 		testthat::expect_error(
-			object = OmopCate:::validateFeatureSchema(
+			object = PatientLevelCausalEffect:::validateFeatureSchema(
 				covariateRef = tibble::tibble(covariateId = 10),
 				featureSchema = schema
 			),
 			regexp = "missing"
 		)
 		testthat::expect_error(
-			object = OmopCate:::validateFeatureSchema(
+			object = PatientLevelCausalEffect:::validateFeatureSchema(
 				covariateRef = tibble::tibble(covariateId = c(10, 20, 30)),
 				featureSchema = schema
 			),
@@ -92,7 +92,7 @@ testthat::test_that(
 	desc = "probability and fitted-state validators preserve strict boundaries",
 	code = {
 		testthat::expect_invisible(
-			OmopCate:::validateProbabilities(
+			PatientLevelCausalEffect:::validateProbabilities(
 				rowIds = c(2, 1),
 				mu0 = c(0, 1),
 				mu1 = c(1, 0)
@@ -108,7 +108,7 @@ testthat::test_that(
 			.x = invalidProbabilities,
 			.f = function(value) {
 				testthat::expect_error(
-					object = OmopCate:::validateProbabilities(
+					object = PatientLevelCausalEffect:::validateProbabilities(
 						rowIds = c(1, 2),
 						mu0 = value,
 						mu1 = c(0, 1)
@@ -118,7 +118,7 @@ testthat::test_that(
 			}
 		)
 		testthat::expect_error(
-			object = OmopCate:::validateProbabilities(
+			object = PatientLevelCausalEffect:::validateProbabilities(
 				rowIds = c(1, 2),
 				mu0 = c(0, 1),
 				mu1 = 0
@@ -130,25 +130,25 @@ testthat::test_that(
 			.x = invalidStates,
 			.f = function(value) {
 				testthat::expect_error(
-					object = OmopCate:::validateFittedState(isFitted = value),
+					object = PatientLevelCausalEffect:::validateFittedState(isFitted = value),
 					regexp = "Call fit\\(\\) before predict\\(\\)"
 				)
 			}
 		)
 		testthat::expect_invisible(
-			OmopCate:::validateFittedState(isFitted = TRUE)
+			PatientLevelCausalEffect:::validateFittedState(isFitted = TRUE)
 		)
 	}
 )
 
 testthat::test_that(
-	desc = "CateData validation is non-owning and enforces training outcome",
+	desc = "PlceData validation is non-owning and enforces training outcome",
 	code = {
 		covariateData <- makeCovariateData()
 		covariateData[["covariateRef"]] <- tibble::tibble(
 			covariateId = c(101, 102)
 		)
-		cateData <- OmopCate:::newCateData(
+		cateData <- PatientLevelCausalEffect:::newPlceData(
 			covariateData = covariateData,
 			population = makePopulation(),
 			outcomes = makeOutcomes(),
@@ -156,7 +156,7 @@ testthat::test_that(
 		)
 		withr::defer(expr = Andromeda::close(cateData))
 		testthat::expect_invisible(
-			OmopCate:::validateCateData(
+			PatientLevelCausalEffect:::validatePlceData(
 				data = cateData,
 				purpose = "training",
 				outcomeId = 30L
@@ -164,7 +164,7 @@ testthat::test_that(
 		)
 		testthat::expect_true(object = Andromeda::isAndromeda(cateData))
 		testthat::expect_error(
-			object = OmopCate:::validateCateData(
+			object = PatientLevelCausalEffect:::validatePlceData(
 				data = cateData,
 				purpose = "training",
 				outcomeId = 40L
@@ -172,11 +172,11 @@ testthat::test_that(
 			regexp = "outcome"
 		)
 		testthat::expect_error(
-			object = OmopCate:::validateCateData(
+			object = PatientLevelCausalEffect:::validatePlceData(
 				data = list(),
 				purpose = "prediction"
 			),
-			regexp = "CateData"
+			regexp = "PlceData"
 		)
 	}
 )
@@ -192,7 +192,7 @@ testthat::test_that(
 			.package = "ParallelLogger"
 		)
 		testthat::expect_invisible(
-			OmopCate:::logCateEvent(
+			PatientLevelCausalEffect:::logCateEvent(
 				level = "info",
 				event = "extraction.started",
 				fields = list(
@@ -204,12 +204,12 @@ testthat::test_that(
 		testthat::expect_identical(
 			object = messages,
 			expected = stringr::str_c(
-				"OmopCate event=extraction.started outcome_count=2 ",
+				"PatientLevelCausalEffect event=extraction.started outcome_count=2 ",
 				"stage=database"
 			)
 		)
 		testthat::expect_error(
-			object = OmopCate:::logCateEvent(
+			object = PatientLevelCausalEffect:::logCateEvent(
 				level = "info",
 				event = "invalid event",
 				fields = list(outcome_id = 30)
@@ -240,7 +240,7 @@ testthat::test_that(
 			.x = invalidCounts,
 			.f = function(outcomeCount) {
 				testthat::expect_error(
-					object = OmopCate:::logCateEvent(
+					object = PatientLevelCausalEffect:::logCateEvent(
 						level = "info",
 						event = "extraction.started",
 						fields = list(outcome_count = outcomeCount)
@@ -250,7 +250,7 @@ testthat::test_that(
 			}
 		)
 		testthat::expect_error(
-			object = OmopCate:::logCateEvent(
+			object = PatientLevelCausalEffect:::logCateEvent(
 				level = "info",
 				event = "extraction.started",
 				fields = list(connection_details = "secret")
@@ -272,10 +272,10 @@ testthat::test_that(
 			logCateEvent = function(level, event, fields) {
 				events <<- c(events, event)
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::expect_identical(
-			object = OmopCate:::withCateEvent(
+			object = PatientLevelCausalEffect:::withCateEvent(
 				event = "fit",
 				fields = list(),
 				code = 42
@@ -287,7 +287,7 @@ testthat::test_that(
 			expected = c("fit.started", "fit.completed")
 		)
 		testthat::expect_error(
-			object = OmopCate:::withCateEvent(
+			object = PatientLevelCausalEffect:::withCateEvent(
 				event = "fit",
 				fields = list(),
 				code = rlang::abort("original failure", class = "test_error")

@@ -53,13 +53,13 @@ makeTrainingOutcomes <- function() {
 	)
 }
 
-makeTrainingCateData <- function(
+makeTrainingPlceData <- function(
 	studySettings = makeTrainingStudySettings(),
 	population = makeTrainingPopulation(),
 	outcomes = makeTrainingOutcomes()
 ) {
 	covariateData <- makeCovariateData()
-	OmopCate:::newCateData(
+	PatientLevelCausalEffect:::newPlceData(
 		covariateData = covariateData,
 		population = population,
 		outcomes = outcomes,
@@ -70,9 +70,9 @@ makeTrainingCateData <- function(
 testthat::test_that(
 	desc = "training population applies outcome windows and censoring",
 	code = {
-		cateData <- makeTrainingCateData()
+		cateData <- makeTrainingPlceData()
 		withr::defer(expr = Andromeda::close(cateData))
-		trainingPopulation <- OmopCate:::deriveTrainingPopulation(
+		trainingPopulation <- PatientLevelCausalEffect:::deriveTrainingPopulation(
 			data = cateData,
 			outcomeId = 30L
 		)
@@ -99,9 +99,9 @@ testthat::test_that(
 			removeSubjectsWithPriorOutcome = TRUE,
 			priorOutcomeLookback = 5L
 		)
-		cateData <- makeTrainingCateData(studySettings = settings)
+		cateData <- makeTrainingPlceData(studySettings = settings)
 		withr::defer(expr = Andromeda::close(cateData))
-		trainingPopulation <- OmopCate:::deriveTrainingPopulation(
+		trainingPopulation <- PatientLevelCausalEffect:::deriveTrainingPopulation(
 			data = cateData,
 			outcomeId = 30L
 		)
@@ -110,12 +110,12 @@ testthat::test_that(
 		boundaryOutcomes <- makeTrainingOutcomes()
 		boundaryRow <- which(boundaryOutcomes$rowId == 4L)[1]
 		boundaryOutcomes$daysToEvent[boundaryRow] <- -5L
-		boundaryData <- makeTrainingCateData(
+		boundaryData <- makeTrainingPlceData(
 			studySettings = settings,
 			outcomes = boundaryOutcomes
 		)
 		withr::defer(expr = Andromeda::close(boundaryData))
-		boundaryPopulation <- OmopCate:::deriveTrainingPopulation(
+		boundaryPopulation <- PatientLevelCausalEffect:::deriveTrainingPopulation(
 			data = boundaryData,
 			outcomeId = 30L
 		)
@@ -126,18 +126,18 @@ testthat::test_that(
 testthat::test_that(
 	desc = "includeAllOutcomes controls short follow-up event retention",
 	code = {
-		allOutcomesData <- makeTrainingCateData()
+		allOutcomesData <- makeTrainingPlceData()
 		withr::defer(expr = Andromeda::close(allOutcomesData))
-		allOutcomes <- OmopCate:::deriveTrainingPopulation(
+		allOutcomes <- PatientLevelCausalEffect:::deriveTrainingPopulation(
 			data = allOutcomesData,
 			outcomeId = 30L
 		)
 		testthat::expect_true(object = 3 %in% allOutcomes$rowId)
 
 		settings <- makeTrainingStudySettings(includeAllOutcomes = FALSE)
-		selectedOutcomesData <- makeTrainingCateData(studySettings = settings)
+		selectedOutcomesData <- makeTrainingPlceData(studySettings = settings)
 		withr::defer(expr = Andromeda::close(selectedOutcomesData))
-		selectedOutcomes <- OmopCate:::deriveTrainingPopulation(
+		selectedOutcomes <- PatientLevelCausalEffect:::deriveTrainingPopulation(
 			data = selectedOutcomesData,
 			outcomeId = 30L
 		)
@@ -153,9 +153,9 @@ testthat::test_that(
 			includeAllOutcomes = FALSE,
 			minTimeAtRisk = 100L
 		)
-		cateData <- makeTrainingCateData(studySettings = settings)
+		cateData <- makeTrainingPlceData(studySettings = settings)
 		withr::defer(expr = Andromeda::close(cateData))
-		trainingPopulation <- OmopCate:::deriveTrainingPopulation(
+		trainingPopulation <- PatientLevelCausalEffect:::deriveTrainingPopulation(
 			data = cateData,
 			outcomeId = 30L
 		)
@@ -172,10 +172,10 @@ testthat::test_that(
 			includeAllOutcomes = FALSE,
 			minTimeAtRisk = 100L
 		)
-		cateData <- makeTrainingCateData(studySettings = settings)
+		cateData <- makeTrainingPlceData(studySettings = settings)
 		withr::defer(expr = Andromeda::close(cateData))
 		testthat::expect_error(
-			object = OmopCate:::deriveTrainingPopulation(
+			object = PatientLevelCausalEffect:::deriveTrainingPopulation(
 				data = cateData,
 				outcomeId = 30L
 			),
@@ -191,7 +191,7 @@ testthat::test_that(
 			survivalTime = c(5L, 5L)
 		)
 		testthat::expect_error(
-			object = OmopCate:::validateTrainingPopulation(
+			object = PatientLevelCausalEffect:::validateTrainingPopulation(
 				trainingPopulation = trainingPopulation
 			),
 			regexp = "both outcome classes"
@@ -202,9 +202,9 @@ testthat::test_that(
 testthat::test_that(
 	desc = "T-learner validation requires both labels in each arm",
 	code = {
-		cateData <- makeTrainingCateData()
+		cateData <- makeTrainingPlceData()
 		withr::defer(expr = Andromeda::close(cateData))
-		trainingPopulation <- OmopCate:::deriveTrainingPopulation(
+		trainingPopulation <- PatientLevelCausalEffect:::deriveTrainingPopulation(
 			data = cateData,
 			outcomeId = 30L
 		)
@@ -212,7 +212,7 @@ testthat::test_that(
 			trainingPopulation$treatment == 1L
 		] <- 1L
 		testthat::expect_error(
-			object = OmopCate:::validateTreatmentArmOutcomes(
+			object = PatientLevelCausalEffect:::validateTreatmentArmOutcomes(
 				trainingPopulation = trainingPopulation
 			),
 			regexp = "Each treatment arm.*both outcome classes"
@@ -232,27 +232,27 @@ testthat::test_that(
 			survivalTime = c(5L, 10L)
 		)
 		testthat::expect_error(
-			object = OmopCate:::validateTrainingPopulation(
+			object = PatientLevelCausalEffect:::validateTrainingPopulation(
 				trainingPopulation = oneArmPopulation
 			),
 			regexp = "both treatment arms"
 		)
 		testthat::expect_invisible(
-			OmopCate:::validateTrainingPopulation(
+			PatientLevelCausalEffect:::validateTrainingPopulation(
 				trainingPopulation = oneArmPopulation,
 				requireBothTreatmentArms = FALSE
 			)
 		)
 		oneArmPopulation$outcomeCount[] <- 1L
 		testthat::expect_error(
-			object = OmopCate:::validateTrainingPopulation(
+			object = PatientLevelCausalEffect:::validateTrainingPopulation(
 				trainingPopulation = oneArmPopulation,
 				requireBothTreatmentArms = FALSE
 			),
 			regexp = "both outcome classes"
 		)
 		testthat::expect_error(
-			object = OmopCate:::validateTrainingPopulation(
+			object = PatientLevelCausalEffect:::validateTrainingPopulation(
 				trainingPopulation = oneArmPopulation,
 				requireBothTreatmentArms = 1L
 			),
@@ -266,10 +266,10 @@ testthat::test_that(
 	code = {
 		population <- makeTrainingPopulation()
 		population$followUpEndDate[1] <- NA
-		cateData <- makeTrainingCateData(population = population)
+		cateData <- makeTrainingPlceData(population = population)
 		withr::defer(expr = Andromeda::close(cateData))
 		testthat::expect_error(
-			object = OmopCate:::deriveTrainingPopulation(
+			object = PatientLevelCausalEffect:::deriveTrainingPopulation(
 				data = cateData,
 				outcomeId = 30L
 			),

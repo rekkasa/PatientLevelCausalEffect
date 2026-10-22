@@ -4,11 +4,11 @@
 
 ## Purpose
 
-Add the current binary treatment assignment in a `CateData` population as a
+Add the current binary treatment assignment in a `PlceData` population as a
 FeatureExtraction-compatible sparse covariate for use by an S-learner.
 
 The function is an internal non-mutating helper. It creates an independent
-`CateData` copy, adds the treatment feature to that copy, and returns it.
+`PlceData` copy, adds the treatment feature to that copy, and returns it.
 
 ## Signature
 
@@ -22,7 +22,7 @@ The function is internal and is not exported.
 
 ### `data`
 
-An open, valid `CateData` object.
+An open, valid `PlceData` object.
 
 Its population must:
 
@@ -85,7 +85,7 @@ Consequently, invoking the function twice on the same object is an error.
 
 ## Output
 
-On success, the function returns a new open `CateData` object. The supplied
+On success, the function returns a new open `PlceData` object. The supplied
 object remains unchanged and open.
 
 The returned object:
@@ -103,11 +103,11 @@ independently.
 
 ### Project dependencies
 
-- `CateData`
-- `validateCateData()`
+- `PlceData`
+- `validatePlceData()`
 - `collectTable()`
 - existing row-ID and binary-value validation
-- existing `CateData` and feature-schema contracts
+- existing `PlceData` and feature-schema contracts
 
 ### External dependencies
 
@@ -121,8 +121,8 @@ independently.
 
 Before copying and mutation, the function:
 
-1. Confirms that `data` is an open `CateData` object.
-2. Validates the applicable `CateData` contract.
+1. Confirms that `data` is an open `PlceData` object.
+2. Validates the applicable `PlceData` contract.
 3. Validates the required FeatureExtraction table schemas.
 4. Confirms that every treatment value is `0L` or `1L`.
 5. Checks all reserved-ID and `"Treatment"` metadata collisions.
@@ -194,8 +194,8 @@ Physical table row order is not part of the contract.
 
 ### Successful preparation
 
-- Accept a valid `CateData` object containing both treatment arms.
-- Return a new `CateData` object backed by an independent store.
+- Accept a valid `PlceData` object containing both treatment arms.
+- Return a new `PlceData` object backed by an independent store.
 - Leave the original input tables unchanged.
 - Preserve population, outcomes, study settings, and object-level metadata.
 - Add one value row for every population row where treatment is `1L`.
@@ -217,8 +217,8 @@ Physical table row order is not part of the contract.
 
 ### Input validation
 
-- Reject an object that is not `CateData`.
-- Reject a closed or otherwise invalid `CateData` object.
+- Reject an object that is not `PlceData`.
+- Reject a closed or otherwise invalid `PlceData` object.
 - Reject missing or malformed `covariates`, `covariateRef`, or `analysisRef`.
 - Reject invalid, missing, or nonbinary treatment values.
 - Reject invalid or duplicate population row IDs.
@@ -258,7 +258,7 @@ Physical table row order is not part of the contract.
 ## Confirmed decisions
 
 - The function is internal.
-- It leaves the supplied `CateData` unchanged.
+- It leaves the supplied `PlceData` unchanged.
 - It visibly returns a new open object.
 - The returned object has an independent Andromeda backing store.
 - Mutation is atomic.
@@ -297,7 +297,7 @@ atomic mutation of an independent copy.
 
 ### Expected dependencies
 
-- Existing `CateData` validation and table-collection utilities
+- Existing `PlceData` validation and table-collection utilities
 - `Andromeda`
 - FeatureExtraction covariate table conventions
 - Transactional or equivalent rollback behavior
@@ -305,7 +305,7 @@ atomic mutation of an independent copy.
 ### Likely authorized files
 
 - A new focused R source file such as `R/TreatmentCovariate.R`, or the relevant
-  existing `CateData` source file
+  existing `PlceData` source file
 - `tests/testthat/test-treatment-covariate.R`
 
 No export or `NAMESPACE` change should be required.

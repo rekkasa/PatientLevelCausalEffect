@@ -7,7 +7,7 @@
 `PlpOutcomeModel` is an internal R6 adapter around `PatientLevelPrediction`
 (PLP). One instance owns one binary outcome-risk model and is responsible for:
 
-- converting learner-prepared `CateData` and population objects into
+- converting learner-prepared `PlceData` and population objects into
   PLP-compatible structures;
 - fitting one PLP model;
 - retaining the fitted model and training feature schema;
@@ -66,7 +66,7 @@ Either:
 
 #### `data`
 
-A valid learner-prepared `CateData` object.
+A valid learner-prepared `PlceData` object.
 
 The enclosing learner prepares this object without modifying the caller-owned
 original:
@@ -114,13 +114,13 @@ One nonmissing, nonempty character path selected by the enclosing learner.
 - Separate outcome models must receive separate directories.
 
 PLP uses this directory for its fitting artifacts. Persisting and reloading a
-complete fitted OmopCate learner across R sessions remains out of scope.
+complete fitted PatientLevelCausalEffect learner across R sessions remains out of scope.
 
 ### `predictRisk()`
 
 #### `data`
 
-A valid learner-prepared `CateData` object containing the features under which
+A valid learner-prepared `PlceData` object containing the features under which
 risk should be predicted.
 
 Its covariate-ID schema must exactly equal the schema retained during fitting.
@@ -186,11 +186,11 @@ Returns a list containing:
 
 ### Project dependencies
 
-- `CateData`
+- `PlceData`
 - `validateModelSettings()`
 - `validateHyperparameterSettings()`
 - training-population validation
-- `validateCateData()`
+- `validatePlceData()`
 - `createFeatureSchema()`
 - `validateFeatureSchema()`
 - row-ID and probability validation
@@ -232,7 +232,7 @@ fitting and prediction interfaces.
    horizon.
 10. Return the fitted PLP model directly.
 
-The supplied `CateData` and population must not be modified.
+The supplied `PlceData` and population must not be modified.
 
 ### Prediction
 
@@ -291,7 +291,7 @@ error.
 
 ### Fitting
 
-- Accept valid prepared `CateData` and a valid two-arm S-learner population.
+- Accept valid prepared `PlceData` and a valid two-arm S-learner population.
 - Accept a valid single-arm T-learner population.
 - Reject a population missing required columns.
 - Reject duplicate, missing, invalid, or unmatched row IDs.
@@ -339,7 +339,7 @@ error.
 - Survival modeling, including Cox proportional-hazards models.
 - Prediction at arbitrary time points.
 - Propensity models, diagnostics, uncertainty estimates, or plots.
-- Saving and reloading complete fitted OmopCate learners across R sessions.
+- Saving and reloading complete fitted PatientLevelCausalEffect learners across R sessions.
 
 ---
 
@@ -347,7 +347,7 @@ error.
 
 - The canonical class name is `PlpOutcomeModel`.
 - The class is internal and represents exactly one binary outcome model.
-- It accepts learner-prepared `CateData`.
+- It accepts learner-prepared `PlceData`.
 - S-/T-learner feature semantics remain outside the adapter.
 - It retains and directly returns the fitted PLP model.
 - The enclosing learner supplies a distinct output directory.
@@ -379,7 +379,7 @@ risk prediction.
 
 ### Expected dependencies
 
-- Existing `CateData`, validation, feature-schema, population, and logging
+- Existing `PlceData`, validation, feature-schema, population, and logging
   utilities
 - `PatientLevelPrediction`
 - `ParallelLogger`
@@ -395,7 +395,7 @@ risk prediction.
 ### Likely constraints
 
 - No exported API.
-- No mutation of caller-owned `CateData`.
+- No mutation of caller-owned `PlceData`.
 - Binary PLP models only.
 - Exact prediction feature compatibility.
 - Atomic replacement of fitted state.

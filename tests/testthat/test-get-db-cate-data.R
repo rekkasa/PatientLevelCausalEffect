@@ -29,7 +29,7 @@ testthat::test_that(
 		)
 		testthat::expect_false(object = connectedState$value)
 		testthat::expect_silent(
-			object = OmopCate:::validateExtractionArgs(
+			object = PatientLevelCausalEffect:::validateExtractionArgs(
 				connectionDetails = structure(
 					.Data = list(),
 					class = "ConnectionDetails"
@@ -86,7 +86,7 @@ testthat::test_that(
 					fields = fields
 				)
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			getDbCovariateData = function(...) makeCovariateData(),
@@ -146,7 +146,7 @@ testthat::test_that(
 		queryState$calls <- list()
 		testthat::local_mocked_bindings(
 			renderCateSql = function(...) "SELECT 1",
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			querySql = function(...) {
@@ -168,7 +168,7 @@ testthat::test_that(
 		)
 		connection <- structure(.Data = list(), class = "fake")
 		studySettings <- makeStudySettings()
-		population <- OmopCate:::extractCatePopulation(
+		population <- PatientLevelCausalEffect:::extractCatePopulation(
 			connection = connection,
 			sourceDetails = sourceDetails,
 			studySettings = studySettings,
@@ -179,10 +179,10 @@ testthat::test_that(
 			expected = c(1L, 0L)
 		)
 		testthat::expect_true(object = is.integer(population$treatment))
-		OmopCate:::extractCateOutcomes(
+		PatientLevelCausalEffect:::extractCateOutcomes(
 			connection = connection,
 			sourceDetails = sourceDetails,
-			populationTable = "#omopcate_population",
+			populationTable = "#plce_population",
 			studySettings = studySettings,
 			tempEmulationSchema = NULL
 		)
@@ -201,7 +201,7 @@ testthat::test_that(
 	code = {
 		testthat::local_mocked_bindings(
 			renderCateSql = function(...) "SELECT 1",
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			querySql = function(...) {
@@ -218,7 +218,7 @@ testthat::test_that(
 		)
 		connection <- structure(.Data = list(), class = "fake")
 		testthat::expect_error(
-			object = OmopCate:::extractCatePopulation(
+			object = PatientLevelCausalEffect:::extractCatePopulation(
 				connection = connection,
 				sourceDetails = sourceDetails,
 				studySettings = makeStudySettings(),
@@ -265,7 +265,7 @@ testthat::test_that(
 			) {
 				makeOutcomes()
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			getDbCovariateData = function(...) {
@@ -367,7 +367,7 @@ testthat::test_that(
 			) {
 				makeOutcomes()
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::local_mocked_bindings(
 			getDbCovariateData = function(...) makeCovariateData(),
@@ -392,7 +392,7 @@ testthat::test_that(
 		testthat::expect_true(object = resourceState$dropped)
 		testthat::expect_identical(
 			object = resourceState$sql$sql,
-			expected = "DROP TABLE omopcate_population"
+			expected = "DROP TABLE plce_population"
 		)
 		testthat::expect_true(object = resourceState$disconnected)
 	}
@@ -421,7 +421,7 @@ testthat::test_that(
 			) {
 				rlang::abort("population extraction failed")
 			},
-			.package = "OmopCate"
+			.package = "PatientLevelCausalEffect"
 		)
 		testthat::expect_error(
 			object = getDbCateData(
