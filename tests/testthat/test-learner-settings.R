@@ -221,3 +221,491 @@ testthat::test_that(
 		}
 	}
 )
+
+testthat::test_that(
+	desc = "linear-regression meta-model settings preserve their contract",
+	code = {
+		settings <- createLinearRegressionMetaModelSettings()
+		testthat::expect_identical(
+			object = settings,
+			expected = structure(
+				.Data = list(
+					method = "linearRegression",
+					lambda = NULL,
+					nfolds = 10L,
+					seed = 1L
+				),
+				class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
+			)
+		)
+		testthat::expect_identical(
+			object = createLinearRegressionMetaModelSettings(
+				lambda = 0.1,
+				nfolds = 3,
+				seed = 0
+			),
+			expected = structure(
+				.Data = list(
+					method = "linearRegression",
+					lambda = 0.1,
+					nfolds = 3L,
+					seed = 0L
+				),
+				class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
+			)
+		)
+		invalidFields <- list(
+			lambda = list(NA_real_, Inf, 0, -1, c(0.1, 0.2), "0.1"),
+			nfolds = list(NULL, NA_real_, Inf, 2, 3.5, .Machine$integer.max + 1, "3"),
+			seed = list(NULL, NA_real_, Inf, -1, 1.5, .Machine$integer.max + 1, "1")
+		)
+		for (field in names(invalidFields)) {
+			for (value in invalidFields[[field]]) {
+				arguments <- stats::setNames(list(value), field)
+				testthat::expect_error(
+					object = do.call(
+						what = createLinearRegressionMetaModelSettings,
+						args = arguments
+					),
+					regexp = field
+				)
+			}
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "meta-model validation rejects malformed mutable settings",
+	code = {
+		settings <- createLinearRegressionMetaModelSettings()
+		reordered <- settings[c("seed", "method", "lambda", "nfolds")]
+		class(reordered) <- class(settings)
+		testthat::expect_silent(
+			PatientLevelCausalEffect:::validateMetaModelSettings(settings = reordered)
+		)
+
+		missingField <- settings
+		missingField$lambda <- NULL
+		unknownField <- settings
+		unknownField$unknown <- TRUE
+		duplicateField <- c(settings, settings["method"])
+		class(duplicateField) <- class(settings)
+		invalidMethod <- settings
+		invalidMethod$method <- "other"
+		invalidClass <- settings
+		class(invalidClass) <- c("OtherMetaModelSettings", "MetaModelSettings")
+		ambiguousClass <- settings
+		class(ambiguousClass) <- c(
+			"LinearRegressionMetaModelSettings",
+			"RandomForestMetaModelSettings",
+			"MetaModelSettings"
+		)
+
+		for (invalid in list(
+			missingField,
+			unknownField,
+			duplicateField,
+			invalidMethod,
+			invalidClass,
+			ambiguousClass
+		)) {
+			testthat::expect_error(
+				object = PatientLevelCausalEffect:::validateMetaModelSettings(
+					settings = invalid
+				),
+				regexp = "metaModelSettings"
+			)
+		}
+
+		randomForestSettings <- createRandomForestMetaModelSettings()
+		randomForestSettings$numberOfTrees <- 0
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::validateMetaModelSettings(
+				settings = randomForestSettings
+			),
+			regexp = "numberOfTrees"
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "random-forest meta-model settings preserve their contract",
+	code = {
+		settings <- createRandomForestMetaModelSettings()
+		testthat::expect_identical(
+			object = settings,
+			expected = structure(
+				.Data = list(
+					method = "randomForest",
+					numberOfTrees = 500L,
+					numberOfVariablesToTry = NULL,
+					importance = "none",
+					minimumNodeSize = 5L,
+					minimumTerminalNodeSize = 1L,
+					maximumDepth = NULL,
+					sampleWithReplacement = TRUE,
+					sampleFraction = NULL,
+					splitRule = "variance",
+					numberOfRandomSplits = 1L,
+					maximumStatisticAlpha = 0.5,
+					minimumStatisticProportion = 0.1,
+					splitSelectionWeights = NULL,
+					alwaysSplitCovariateIds = NULL,
+					scalePermutationImportance = FALSE,
+					calculateLocalImportance = FALSE,
+					regularizationFactor = 1,
+					regularizationUsesDepth = FALSE,
+					calculateOutOfBagError = TRUE,
+					seed = 1L
+				),
+				class = c("RandomForestMetaModelSettings", "MetaModelSettings")
+			)
+		)
+
+		splitSelectionWeights <- c("1" = 0.25, "2" = 0.75)
+		alwaysSplitCovariateIds <- c(3, 4)
+		custom <- createRandomForestMetaModelSettings(
+			numberOfTrees = 2,
+			numberOfVariablesToTry = 1,
+			importance = "permutation",
+			minimumNodeSize = 2,
+			minimumTerminalNodeSize = 2,
+			maximumDepth = 3,
+			sampleWithReplacement = FALSE,
+			sampleFraction = 0.8,
+			splitRule = "extraTrees",
+			numberOfRandomSplits = 2,
+			splitSelectionWeights = splitSelectionWeights,
+			alwaysSplitCovariateIds = alwaysSplitCovariateIds,
+			scalePermutationImportance = TRUE,
+			calculateLocalImportance = TRUE,
+			regularizationFactor = 0.5,
+			regularizationUsesDepth = TRUE,
+			calculateOutOfBagError = FALSE,
+			seed = 0
+		)
+		testthat::expect_identical(object = custom$numberOfTrees, expected = 2L)
+		testthat::expect_identical(object = custom$numberOfVariablesToTry, expected = 1L)
+		testthat::expect_identical(object = custom$minimumNodeSize, expected = 2L)
+		testthat::expect_identical(object = custom$minimumTerminalNodeSize, expected = 2L)
+		testthat::expect_identical(object = custom$maximumDepth, expected = 3L)
+		testthat::expect_identical(object = custom$numberOfRandomSplits, expected = 2L)
+		testthat::expect_identical(object = custom$seed, expected = 0L)
+		testthat::expect_identical(
+			object = custom$splitSelectionWeights,
+			expected = splitSelectionWeights
+		)
+		testthat::expect_identical(
+			object = custom$alwaysSplitCovariateIds,
+			expected = alwaysSplitCovariateIds
+		)
+		for (importance in c("none", "impurity", "impurityCorrected", "permutation")) {
+			testthat::expect_silent(
+				createRandomForestMetaModelSettings(importance = importance)
+			)
+		}
+		for (splitRule in c("variance", "extraTrees", "maxStat")) {
+			testthat::expect_silent(
+				createRandomForestMetaModelSettings(splitRule = splitRule)
+			)
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "random-forest meta-model settings reject invalid field values",
+	code = {
+		invalidFields <- list(
+			numberOfTrees = list(NULL, 0, 1.5, Inf),
+			numberOfVariablesToTry = list(0, 1.5, Inf),
+			importance = list(NA_character_, "other", c("none", "impurity")),
+			minimumNodeSize = list(0, 1.5),
+			minimumTerminalNodeSize = list(0, 1.5),
+			maximumDepth = list(0, 1.5, Inf),
+			sampleWithReplacement = list(NA, 1, c(TRUE, FALSE)),
+			sampleFraction = list(NA_real_, 0, 1.1, Inf),
+			splitRule = list(NA_character_, "other", c("variance", "maxStat")),
+			numberOfRandomSplits = list(0, 1.5, Inf),
+			maximumStatisticAlpha = list(0, 1, Inf),
+			minimumStatisticProportion = list(0, 0.5, Inf),
+			splitSelectionWeights = list(
+				c(0.5),
+				c("1" = -0.1),
+				c("1" = 0),
+				c("1" = 1.1),
+				c("1" = 0.2, "1" = 0.8),
+				c("01" = 0.2, "1" = 0.8),
+				c("invalid" = 0.5)
+			),
+			alwaysSplitCovariateIds = list(numeric(), c(0, 1), c(1, 1), c(1, Inf)),
+			scalePermutationImportance = list(NA, 1, c(TRUE, FALSE)),
+			calculateLocalImportance = list(NA, 1, c(TRUE, FALSE)),
+			regularizationFactor = list(0, 1.1, Inf),
+			regularizationUsesDepth = list(NA, 1, c(TRUE, FALSE)),
+			calculateOutOfBagError = list(NA, 1, c(TRUE, FALSE)),
+			seed = list(-1, 1.5, Inf)
+		)
+		for (field in names(invalidFields)) {
+			for (value in invalidFields[[field]]) {
+				arguments <- stats::setNames(list(value), field)
+				testthat::expect_error(
+					object = do.call(
+						what = createRandomForestMetaModelSettings,
+						args = arguments
+					),
+					regexp = field
+				)
+			}
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "random-forest meta-model settings enforce compatibility rules",
+	code = {
+		testthat::expect_error(
+			object = createRandomForestMetaModelSettings(numberOfRandomSplits = 2L),
+			regexp = "numberOfRandomSplits"
+		)
+		testthat::expect_error(
+			object = createRandomForestMetaModelSettings(maximumStatisticAlpha = 0.2),
+			regexp = "maximumStatisticAlpha"
+		)
+		testthat::expect_error(
+			object = createRandomForestMetaModelSettings(
+				minimumStatisticProportion = 0.2
+			),
+			regexp = "minimumStatisticProportion"
+		)
+		testthat::expect_error(
+			object = createRandomForestMetaModelSettings(scalePermutationImportance = TRUE),
+			regexp = "scalePermutationImportance"
+		)
+		testthat::expect_error(
+			object = createRandomForestMetaModelSettings(calculateLocalImportance = TRUE),
+			regexp = "calculateLocalImportance"
+		)
+		testthat::expect_error(
+			object = createRandomForestMetaModelSettings(
+				splitSelectionWeights = c("1" = 1),
+				alwaysSplitCovariateIds = 1
+			),
+			regexp = "overlapping"
+		)
+
+		testthat::expect_silent(
+			createRandomForestMetaModelSettings(
+				splitRule = "extraTrees",
+				numberOfRandomSplits = 2L
+			)
+		)
+		testthat::expect_silent(
+			createRandomForestMetaModelSettings(
+				splitRule = "maxStat",
+				maximumStatisticAlpha = 0.2,
+				minimumStatisticProportion = 0.2
+			)
+		)
+		testthat::expect_silent(
+			createRandomForestMetaModelSettings(
+				importance = "permutation",
+				scalePermutationImportance = TRUE,
+				calculateLocalImportance = TRUE
+			)
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "X-learner settings preserve valid independent specifications",
+	code = {
+		events <- list()
+		testthat::local_mocked_bindings(
+			logPlceEvent = function(level, event, fields) {
+				events <<- c(events, list(list(level = level, event = event, fields = fields)))
+			},
+			.package = "PatientLevelCausalEffect"
+		)
+		targetOutcomeModelSettings <- createGlmnetOutcomeModelSettings()
+		comparatorOutcomeModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = makeModelSettings()
+		)
+		weightsModelSettings <- createGlmnetOutcomeModelSettings()
+		targetMetaModelSettings <- createLinearRegressionMetaModelSettings(lambda = 0.1)
+		comparatorMetaModelSettings <- createRandomForestMetaModelSettings()
+		inputs <- list(
+			targetOutcomeModelSettings = targetOutcomeModelSettings,
+			comparatorOutcomeModelSettings = comparatorOutcomeModelSettings,
+			weightsModelSettings = weightsModelSettings,
+			targetMetaModelSettings = targetMetaModelSettings,
+			comparatorMetaModelSettings = comparatorMetaModelSettings
+		)
+
+		settings <- createXLearnerSettings(
+			outcomeId = 30,
+			targetOutcomeModelSettings = targetOutcomeModelSettings,
+			comparatorOutcomeModelSettings = comparatorOutcomeModelSettings,
+			weightsModelSettings = weightsModelSettings,
+			targetMetaModelSettings = targetMetaModelSettings,
+			comparatorMetaModelSettings = comparatorMetaModelSettings
+		)
+		testthat::expect_identical(
+			object = settings,
+			expected = structure(
+				.Data = list(
+					outcomeId = 30L,
+					targetOutcomeModelSettings = targetOutcomeModelSettings,
+					comparatorOutcomeModelSettings = comparatorOutcomeModelSettings,
+					weightsModelSettings = weightsModelSettings,
+					targetMetaModelSettings = targetMetaModelSettings,
+					comparatorMetaModelSettings = comparatorMetaModelSettings
+				),
+				class = "XLearnerSettings"
+			)
+		)
+		testthat::expect_identical(
+			object = list(
+				targetOutcomeModelSettings = targetOutcomeModelSettings,
+				comparatorOutcomeModelSettings = comparatorOutcomeModelSettings,
+				weightsModelSettings = weightsModelSettings,
+				targetMetaModelSettings = targetMetaModelSettings,
+				comparatorMetaModelSettings = comparatorMetaModelSettings
+			),
+			expected = inputs
+		)
+		testthat::expect_identical(
+			object = events,
+			expected = list(list(
+				level = "info",
+				event = "settings.x.created",
+				fields = list(learner_type = "X", outcome_id = 30L)
+			))
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "X-learner settings accept PLP settings and shared meta-model settings",
+	code = {
+		testthat::local_mocked_bindings(
+			logPlceEvent = function(level, event, fields) {
+				invisible(NULL)
+			},
+			.package = "PatientLevelCausalEffect"
+		)
+		outcomeModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = makeModelSettings()
+		)
+		metaModelSettings <- createLinearRegressionMetaModelSettings()
+		settings <- createXLearnerSettings(
+			outcomeId = 30L,
+			targetOutcomeModelSettings = outcomeModelSettings,
+			comparatorOutcomeModelSettings = outcomeModelSettings,
+			weightsModelSettings = outcomeModelSettings,
+			targetMetaModelSettings = metaModelSettings,
+			comparatorMetaModelSettings = metaModelSettings
+		)
+		testthat::expect_identical(
+			object = settings$targetMetaModelSettings,
+			expected = settings$comparatorMetaModelSettings
+		)
+		testthat::expect_identical(
+			object = settings$targetOutcomeModelSettings,
+			expected = settings$weightsModelSettings
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "X-learner settings reject invalid settings by argument",
+	code = {
+		testthat::local_mocked_bindings(
+			logPlceEvent = function(level, event, fields) {
+				invisible(NULL)
+			},
+			.package = "PatientLevelCausalEffect"
+		)
+		outcomeModelSettings <- createGlmnetOutcomeModelSettings()
+		metaModelSettings <- createLinearRegressionMetaModelSettings()
+		arguments <- list(
+			outcomeId = 30L,
+			targetOutcomeModelSettings = outcomeModelSettings,
+			comparatorOutcomeModelSettings = outcomeModelSettings,
+			weightsModelSettings = outcomeModelSettings,
+			targetMetaModelSettings = metaModelSettings,
+			comparatorMetaModelSettings = metaModelSettings
+		)
+		for (outcomeId in list(NULL, 0, 1.5, Inf, c(1, 2))) {
+			invalidArguments <- arguments
+			invalidArguments$outcomeId <- outcomeId
+			testthat::expect_error(
+				object = do.call(what = createXLearnerSettings, args = invalidArguments),
+				regexp = "outcomeId"
+			)
+		}
+		for (argumentName in c(
+			"targetOutcomeModelSettings",
+			"comparatorOutcomeModelSettings",
+			"weightsModelSettings"
+		)) {
+			invalidArguments <- arguments
+			invalidArguments[[argumentName]] <- list()
+			testthat::expect_error(
+				object = do.call(what = createXLearnerSettings, args = invalidArguments),
+				regexp = argumentName
+			)
+			invalidArguments[[argumentName]] <- createGlmnetOutcomeModelSettings(
+				outcomeType = "continuous"
+			)
+			testthat::expect_error(
+				object = do.call(what = createXLearnerSettings, args = invalidArguments),
+				regexp = argumentName
+			)
+		}
+		for (argumentName in c(
+			"targetMetaModelSettings",
+			"comparatorMetaModelSettings"
+		)) {
+			invalidArguments <- arguments
+			invalidArguments[[argumentName]] <- list()
+			testthat::expect_error(
+				object = do.call(what = createXLearnerSettings, args = invalidArguments),
+				regexp = argumentName
+			)
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "X-learner settings log sanitized validation failures",
+	code = {
+		events <- list()
+		testthat::local_mocked_bindings(
+			logPlceEvent = function(level, event, fields) {
+				events <<- c(events, list(list(level = level, event = event, fields = fields)))
+			},
+			.package = "PatientLevelCausalEffect"
+		)
+		outcomeModelSettings <- createGlmnetOutcomeModelSettings()
+		metaModelSettings <- createLinearRegressionMetaModelSettings()
+		testthat::expect_error(
+			object = createXLearnerSettings(
+				outcomeId = 0,
+				targetOutcomeModelSettings = outcomeModelSettings,
+				comparatorOutcomeModelSettings = outcomeModelSettings,
+				weightsModelSettings = outcomeModelSettings,
+				targetMetaModelSettings = metaModelSettings,
+				comparatorMetaModelSettings = metaModelSettings
+			),
+			regexp = "outcomeId"
+		)
+		testthat::expect_identical(
+			object = events,
+			expected = list(list(
+				level = "error",
+				event = "validation.failed",
+				fields = list(stage = "settings.x")
+			))
+		)
+	}
+)

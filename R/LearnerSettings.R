@@ -55,6 +55,122 @@ createGlmnetOutcomeModelSettings <- function(
 	settings
 }
 
+#' Create linear-regression meta-model settings
+#'
+#' @param lambda Optional positive penalty. `NULL` uses cross-validation.
+#' @param nfolds Number of cross-validation folds, at least three.
+#' @param seed Nonnegative integer random seed.
+#' @returns A `LinearRegressionMetaModelSettings` and `MetaModelSettings` list.
+#' @export
+createLinearRegressionMetaModelSettings <- function(
+	lambda = NULL,
+	nfolds = 10L,
+	seed = 1L
+) {
+	settings <- structure(
+		.Data = list(
+			method = "linearRegression",
+			lambda = lambda,
+			nfolds = nfolds,
+			seed = seed
+		),
+		class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
+	)
+	validateMetaModelSettings(settings = settings)
+	settings$nfolds <- as.integer(settings$nfolds)
+	settings$seed <- as.integer(settings$seed)
+	settings
+}
+
+#' Create random-forest meta-model settings
+#'
+#' @param numberOfTrees Number of trees to grow.
+#' @param numberOfVariablesToTry Optional number of variables to try per split.
+#' @param importance Variable-importance calculation mode.
+#' @param minimumNodeSize Minimum node size eligible for splitting.
+#' @param minimumTerminalNodeSize Minimum terminal node size.
+#' @param maximumDepth Optional maximum tree depth.
+#' @param sampleWithReplacement Whether to sample rows with replacement.
+#' @param sampleFraction Optional fraction of rows sampled per tree.
+#' @param splitRule Regression split rule.
+#' @param numberOfRandomSplits Number of random splits for `"extraTrees"`.
+#' @param maximumStatisticAlpha Maximum-statistic splitting threshold.
+#' @param minimumStatisticProportion Minimum covariate proportion for
+#'   maximum-statistic splitting.
+#' @param splitSelectionWeights Optional named covariate-ID weight vector.
+#' @param alwaysSplitCovariateIds Optional covariate IDs always considered for
+#'   splitting.
+#' @param scalePermutationImportance Whether to scale permutation importance.
+#' @param calculateLocalImportance Whether to calculate local importance.
+#' @param regularizationFactor Gain regularization factor.
+#' @param regularizationUsesDepth Whether regularization uses tree depth.
+#' @param calculateOutOfBagError Whether to calculate out-of-bag error.
+#' @param seed Nonnegative integer random seed.
+#' @returns A `RandomForestMetaModelSettings` and `MetaModelSettings` list.
+#' @export
+createRandomForestMetaModelSettings <- function(
+	numberOfTrees = 500L,
+	numberOfVariablesToTry = NULL,
+	importance = "none",
+	minimumNodeSize = 5L,
+	minimumTerminalNodeSize = 1L,
+	maximumDepth = NULL,
+	sampleWithReplacement = TRUE,
+	sampleFraction = NULL,
+	splitRule = "variance",
+	numberOfRandomSplits = 1L,
+	maximumStatisticAlpha = 0.5,
+	minimumStatisticProportion = 0.1,
+	splitSelectionWeights = NULL,
+	alwaysSplitCovariateIds = NULL,
+	scalePermutationImportance = FALSE,
+	calculateLocalImportance = FALSE,
+	regularizationFactor = 1,
+	regularizationUsesDepth = FALSE,
+	calculateOutOfBagError = TRUE,
+	seed = 1L
+) {
+	settings <- structure(
+		.Data = list(
+			method = "randomForest",
+			numberOfTrees = numberOfTrees,
+			numberOfVariablesToTry = numberOfVariablesToTry,
+			importance = importance,
+			minimumNodeSize = minimumNodeSize,
+			minimumTerminalNodeSize = minimumTerminalNodeSize,
+			maximumDepth = maximumDepth,
+			sampleWithReplacement = sampleWithReplacement,
+			sampleFraction = sampleFraction,
+			splitRule = splitRule,
+			numberOfRandomSplits = numberOfRandomSplits,
+			maximumStatisticAlpha = maximumStatisticAlpha,
+			minimumStatisticProportion = minimumStatisticProportion,
+			splitSelectionWeights = splitSelectionWeights,
+			alwaysSplitCovariateIds = alwaysSplitCovariateIds,
+			scalePermutationImportance = scalePermutationImportance,
+			calculateLocalImportance = calculateLocalImportance,
+			regularizationFactor = regularizationFactor,
+			regularizationUsesDepth = regularizationUsesDepth,
+			calculateOutOfBagError = calculateOutOfBagError,
+			seed = seed
+		),
+		class = c("RandomForestMetaModelSettings", "MetaModelSettings")
+	)
+	validateMetaModelSettings(settings = settings)
+	settings$numberOfTrees <- as.integer(settings$numberOfTrees)
+	if (!is.null(settings$numberOfVariablesToTry)) {
+		settings$numberOfVariablesToTry <- as.integer(settings$numberOfVariablesToTry)
+	}
+	settings$minimumNodeSize <- as.integer(settings$minimumNodeSize)
+	settings$minimumTerminalNodeSize <- as.integer(settings$minimumTerminalNodeSize)
+	if (!is.null(settings$maximumDepth)) {
+		settings$maximumDepth <- as.integer(settings$maximumDepth)
+	}
+	settings$numberOfRandomSplits <- as.integer(settings$numberOfRandomSplits)
+	settings$seed <- as.integer(settings$seed)
+	settings
+}
+
 #' Create binary S-learner settings
 #'
 #' @param outcomeId Positive outcome cohort identifier.
@@ -165,6 +281,335 @@ createTLearnerSettings <- function(
 		fields = list(learner_type = "T", outcome_id = result$outcomeId)
 	)
 	result
+}
+
+#' Create binary X-learner settings
+#'
+#' @param outcomeId Positive outcome cohort identifier.
+#' @param targetOutcomeModelSettings Target-arm binary outcome model settings.
+#' @param comparatorOutcomeModelSettings Comparator-arm binary outcome model settings.
+#' @param weightsModelSettings Binary outcome-model settings for future
+#'   propensity-score estimation.
+#' @param targetMetaModelSettings Target-arm pseudo-outcome meta-model settings.
+#' @param comparatorMetaModelSettings Comparator-arm pseudo-outcome meta-model
+#'   settings.
+#' @returns A classed `XLearnerSettings` list.
+#' @details This constructor configures a future X-learner only. It does not
+#'   construct, fit, register, or evaluate an X-learner.
+#' @export
+createXLearnerSettings <- function(
+	outcomeId,
+	targetOutcomeModelSettings,
+	comparatorOutcomeModelSettings,
+	weightsModelSettings,
+	targetMetaModelSettings,
+	comparatorMetaModelSettings
+) {
+	result <- tryCatch(
+		expr = {
+			validatedOutcomeId <- validateOutcomeId(outcomeId = outcomeId)
+			validateBinaryOutcomeModelSettings(
+				settings = targetOutcomeModelSettings,
+				argumentName = "targetOutcomeModelSettings"
+			)
+			validateBinaryOutcomeModelSettings(
+				settings = comparatorOutcomeModelSettings,
+				argumentName = "comparatorOutcomeModelSettings"
+			)
+			validateBinaryOutcomeModelSettings(
+				settings = weightsModelSettings,
+				argumentName = "weightsModelSettings"
+			)
+			validateMetaModelSettings(
+				settings = targetMetaModelSettings,
+				argumentName = "targetMetaModelSettings"
+			)
+			validateMetaModelSettings(
+				settings = comparatorMetaModelSettings,
+				argumentName = "comparatorMetaModelSettings"
+			)
+			structure(
+				.Data = list(
+					outcomeId = validatedOutcomeId,
+					targetOutcomeModelSettings = targetOutcomeModelSettings,
+					comparatorOutcomeModelSettings = comparatorOutcomeModelSettings,
+					weightsModelSettings = weightsModelSettings,
+					targetMetaModelSettings = targetMetaModelSettings,
+					comparatorMetaModelSettings = comparatorMetaModelSettings
+				),
+				class = "XLearnerSettings"
+			)
+		},
+		error = function(error) {
+			logPlceEvent(
+				level = "error",
+				event = "validation.failed",
+				fields = list(stage = "settings.x")
+			)
+			stop(error = error)
+		}
+	)
+	logPlceEvent(
+		level = "info",
+		event = "settings.x.created",
+		fields = list(learner_type = "X", outcome_id = result$outcomeId)
+	)
+	result
+}
+
+validateMetaModelSettings <- function(settings, argumentName = "metaModelSettings") {
+	isNumericScalar <- function(value) {
+		is.numeric(value) && !is.complex(value) && is.null(dim(value)) &&
+			length(value) == 1L && !is.na(value) && is.finite(value)
+	}
+	isWholeNumber <- function(value, minimum) {
+		isNumericScalar(value) && value == floor(value) && value >= minimum &&
+			value <= .Machine$integer.max
+	}
+	isCharacterScalar <- function(value) {
+		is.character(value) && is.null(dim(value)) && length(value) == 1L &&
+			!is.na(value)
+	}
+	isLogicalScalar <- function(value) {
+		is.logical(value) && is.null(dim(value)) && length(value) == 1L &&
+			!is.na(value)
+	}
+	abortInvalidField <- function(field) {
+		rlang::abort(paste0(argumentName, "$", field, " is invalid."))
+	}
+
+	isLinearRegression <- inherits(
+		x = settings,
+		what = "LinearRegressionMetaModelSettings"
+	)
+	isRandomForest <- inherits(
+		x = settings,
+		what = "RandomForestMetaModelSettings"
+	)
+	if (!is.list(settings) || !inherits(x = settings, what = "MetaModelSettings") ||
+		isLinearRegression == isRandomForest) {
+		rlang::abort(paste0(
+			argumentName,
+			" must be a supported MetaModelSettings specification."
+		))
+	}
+
+	specificClass <- if (isLinearRegression) {
+		"LinearRegressionMetaModelSettings"
+	} else {
+		"RandomForestMetaModelSettings"
+	}
+	expectedClasses <- c(specificClass, "MetaModelSettings")
+	if (!identical(x = class(settings), y = expectedClasses)) {
+		rlang::abort(paste0(
+			argumentName,
+			" must be a supported MetaModelSettings specification."
+		))
+	}
+
+	requiredFields <- if (isLinearRegression) {
+		c("method", "lambda", "nfolds", "seed")
+	} else {
+		c(
+			"method",
+			"numberOfTrees",
+			"numberOfVariablesToTry",
+			"importance",
+			"minimumNodeSize",
+			"minimumTerminalNodeSize",
+			"maximumDepth",
+			"sampleWithReplacement",
+			"sampleFraction",
+			"splitRule",
+			"numberOfRandomSplits",
+			"maximumStatisticAlpha",
+			"minimumStatisticProportion",
+			"splitSelectionWeights",
+			"alwaysSplitCovariateIds",
+			"scalePermutationImportance",
+			"calculateLocalImportance",
+			"regularizationFactor",
+			"regularizationUsesDepth",
+			"calculateOutOfBagError",
+			"seed"
+		)
+	}
+	hasExactFields <- !is.null(names(settings)) &&
+		length(names(settings)) == length(requiredFields) &&
+		!anyNA(names(settings)) && !anyDuplicated(names(settings)) &&
+		setequal(x = names(settings), y = requiredFields)
+	if (!hasExactFields) {
+		rlang::abort(paste0(
+			argumentName,
+			" must contain exactly the required fields without duplicate names."
+		))
+	}
+
+	expectedMethod <- if (isLinearRegression) {
+		"linearRegression"
+	} else {
+		"randomForest"
+	}
+	if (!isCharacterScalar(settings[["method"]]) ||
+		!identical(x = settings[["method"]], y = expectedMethod)) {
+		abortInvalidField(field = "method")
+	}
+
+	if (isLinearRegression) {
+		if (!is.null(settings[["lambda"]]) &&
+			(!isNumericScalar(settings[["lambda"]]) || settings[["lambda"]] <= 0)) {
+			abortInvalidField(field = "lambda")
+		}
+		if (!isWholeNumber(settings[["nfolds"]], minimum = 3)) {
+			abortInvalidField(field = "nfolds")
+		}
+		if (!isWholeNumber(settings[["seed"]], minimum = 0)) {
+			abortInvalidField(field = "seed")
+		}
+		return(invisible(settings))
+	}
+
+	if (!isWholeNumber(settings[["numberOfTrees"]], minimum = 1)) {
+		abortInvalidField(field = "numberOfTrees")
+	}
+	if (!is.null(settings[["numberOfVariablesToTry"]]) &&
+		!isWholeNumber(settings[["numberOfVariablesToTry"]], minimum = 1)) {
+		abortInvalidField(field = "numberOfVariablesToTry")
+	}
+	if (!isCharacterScalar(settings[["importance"]]) ||
+		!settings[["importance"]] %in% c(
+			"none", "impurity", "impurityCorrected", "permutation"
+		)) {
+		abortInvalidField(field = "importance")
+	}
+	if (!isWholeNumber(settings[["minimumNodeSize"]], minimum = 1)) {
+		abortInvalidField(field = "minimumNodeSize")
+	}
+	if (!isWholeNumber(settings[["minimumTerminalNodeSize"]], minimum = 1)) {
+		abortInvalidField(field = "minimumTerminalNodeSize")
+	}
+	if (!is.null(settings[["maximumDepth"]]) &&
+		!isWholeNumber(settings[["maximumDepth"]], minimum = 1)) {
+		abortInvalidField(field = "maximumDepth")
+	}
+	if (!isLogicalScalar(settings[["sampleWithReplacement"]])) {
+		abortInvalidField(field = "sampleWithReplacement")
+	}
+	if (!is.null(settings[["sampleFraction"]]) &&
+		(!isNumericScalar(settings[["sampleFraction"]]) ||
+			settings[["sampleFraction"]] <= 0 || settings[["sampleFraction"]] > 1)) {
+		abortInvalidField(field = "sampleFraction")
+	}
+	if (!isCharacterScalar(settings[["splitRule"]]) ||
+		!settings[["splitRule"]] %in% c("variance", "extraTrees", "maxStat")) {
+		abortInvalidField(field = "splitRule")
+	}
+	if (!isWholeNumber(settings[["numberOfRandomSplits"]], minimum = 1)) {
+		abortInvalidField(field = "numberOfRandomSplits")
+	}
+	if (!isNumericScalar(settings[["maximumStatisticAlpha"]]) ||
+		settings[["maximumStatisticAlpha"]] <= 0 ||
+		settings[["maximumStatisticAlpha"]] >= 1) {
+		abortInvalidField(field = "maximumStatisticAlpha")
+	}
+	if (!isNumericScalar(settings[["minimumStatisticProportion"]]) ||
+		settings[["minimumStatisticProportion"]] <= 0 ||
+		settings[["minimumStatisticProportion"]] >= 0.5) {
+		abortInvalidField(field = "minimumStatisticProportion")
+	}
+
+	splitSelectionWeightIds <- NULL
+	if (!is.null(settings[["splitSelectionWeights"]])) {
+		splitSelectionWeights <- settings[["splitSelectionWeights"]]
+		splitSelectionWeightIds <- suppressWarnings(
+			as.numeric(names(splitSelectionWeights))
+		)
+		validWeights <- is.numeric(splitSelectionWeights) &&
+			is.null(dim(splitSelectionWeights)) &&
+			length(splitSelectionWeights) > 0L &&
+			!anyNA(splitSelectionWeights) &&
+			all(is.finite(splitSelectionWeights)) &&
+			all(splitSelectionWeights >= 0 & splitSelectionWeights <= 1) &&
+			any(splitSelectionWeights > 0) &&
+			!is.null(names(splitSelectionWeights)) &&
+			!anyNA(names(splitSelectionWeights)) &&
+			all(is.finite(splitSelectionWeightIds)) &&
+			all(splitSelectionWeightIds == floor(splitSelectionWeightIds)) &&
+			all(splitSelectionWeightIds > 0) &&
+			!anyDuplicated(splitSelectionWeightIds)
+		if (!validWeights) {
+			abortInvalidField(field = "splitSelectionWeights")
+		}
+	}
+
+	alwaysSplitIds <- NULL
+	if (!is.null(settings[["alwaysSplitCovariateIds"]])) {
+		alwaysSplitIds <- validateCovariateIds(
+			covariateIds = settings[["alwaysSplitCovariateIds"]],
+			argumentName = paste0(argumentName, "$alwaysSplitCovariateIds"),
+			allowNull = FALSE
+		)
+	}
+	if (!is.null(splitSelectionWeightIds) && !is.null(alwaysSplitIds) &&
+		length(intersect(x = splitSelectionWeightIds, y = alwaysSplitIds)) > 0L) {
+		rlang::abort(paste0(
+			argumentName,
+			"$splitSelectionWeights and ",
+			argumentName,
+			"$alwaysSplitCovariateIds must not contain overlapping covariate IDs."
+		))
+	}
+
+	for (field in c(
+		"scalePermutationImportance",
+		"calculateLocalImportance",
+		"regularizationUsesDepth",
+		"calculateOutOfBagError"
+	)) {
+		if (!isLogicalScalar(settings[[field]])) {
+			abortInvalidField(field = field)
+		}
+	}
+	if (!isNumericScalar(settings[["regularizationFactor"]]) ||
+		settings[["regularizationFactor"]] <= 0 ||
+		settings[["regularizationFactor"]] > 1) {
+		abortInvalidField(field = "regularizationFactor")
+	}
+	if (!isWholeNumber(settings[["seed"]], minimum = 0)) {
+		abortInvalidField(field = "seed")
+	}
+
+	if (settings[["numberOfRandomSplits"]] != 1L &&
+		settings[["splitRule"]] != "extraTrees") {
+		rlang::abort(paste0(
+			argumentName,
+			"$numberOfRandomSplits requires splitRule to be extraTrees."
+		))
+	}
+	if ((settings[["maximumStatisticAlpha"]] != 0.5 ||
+		settings[["minimumStatisticProportion"]] != 0.1) &&
+		settings[["splitRule"]] != "maxStat") {
+		rlang::abort(paste0(
+			argumentName,
+			"$maximumStatisticAlpha and $minimumStatisticProportion require ",
+			"splitRule to be maxStat when nondefault."
+		))
+	}
+	if (settings[["scalePermutationImportance"]] &&
+		settings[["importance"]] != "permutation") {
+		rlang::abort(paste0(
+			argumentName,
+			"$scalePermutationImportance requires permutation importance."
+		))
+	}
+	if (settings[["calculateLocalImportance"]] &&
+		settings[["importance"]] != "permutation") {
+		rlang::abort(paste0(
+			argumentName,
+			"$calculateLocalImportance requires permutation importance."
+		))
+	}
+	invisible(settings)
 }
 
 validateOutcomeModelSettings <- function(settings, argumentName = "outcomeModelSettings") {
