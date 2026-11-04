@@ -7,10 +7,11 @@
 createPlceLearner(plceSettings)
 }
 \arguments{
-\item{plceSettings}{An \code{SLearnerSettings} or \code{TLearnerSettings} object.}
+\item{plceSettings}{An \code{SLearnerSettings}, \code{TLearnerSettings}, or
+\code{XLearnerSettings} object.}
 }
 \value{
-A configured, unfitted \code{SLearner} or \code{TLearner} R6 object.
+A configured, unfitted \code{SLearner}, \code{TLearner}, or \code{XLearner} R6 object.
 }
 \description{
 Create an unfitted configured PLCE learner
@@ -21,6 +22,7 @@ separate target and comparator models. Adapters save fitted models and
 normalize predictions to probabilities. \code{getModel()} returns the raw fitted
 backend model for S-learners, or a named target/comparator list for T-learners.
 Prediction returns comparator risk, target-treatment risk, and PLCE.
+X-learners are configured placeholders and do not yet fit or predict.
 }
 \examples{
 settings <- createSLearnerSettings(

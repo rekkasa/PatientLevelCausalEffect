@@ -354,23 +354,64 @@ TLearner <- R6::R6Class(
 	)
 )
 
+XLearner <- R6::R6Class(
+	classname = "XLearner",
+	inherit = MetaLearner,
+	public = list(
+		initialize = function(plceSettings) {
+			validateLearnerSettings(plceSettings = plceSettings)
+			if (!inherits(x = plceSettings, what = "XLearnerSettings")) {
+				rlang::abort("plceSettings must inherit from XLearnerSettings.")
+			}
+			super$initialize(plceSettings = plceSettings)
+		},
+		fit = function(data, outputDirectory) {
+			message("Not implemented")
+			invisible(NULL)
+		},
+		predict = function(data, population) {
+			message("Not implemented")
+			invisible(NULL)
+		},
+		getModel = function() {
+			message("Not implemented")
+			invisible(NULL)
+		}
+	)
+)
+
 validateLearnerSettings <- function(plceSettings) {
 	isS <- inherits(x = plceSettings, what = "SLearnerSettings")
 	isT <- inherits(x = plceSettings, what = "TLearnerSettings")
-	if (!is.list(plceSettings) || isS == isT) {
+	isX <- inherits(x = plceSettings, what = "XLearnerSettings")
+	if (!is.list(plceSettings) || sum(isS, isT, isX) != 1L) {
 		rlang::abort(
 			stringr::str_c(
-				"plceSettings must inherit from SLearnerSettings or ",
-				"TLearnerSettings."
+				"plceSettings must inherit from exactly one of ",
+				"SLearnerSettings, TLearnerSettings, or XLearnerSettings."
 			)
 		)
 	}
 	requiredFields <- if (isS) {
 		c("outcomeId", "outcomeModelSettings", "interactionCovariateIds")
-	} else {
+	} else if (isT) {
 		c("outcomeId", "targetOutcomeModelSettings", "comparatorOutcomeModelSettings")
+	} else {
+		c(
+			"outcomeId",
+			"targetOutcomeModelSettings",
+			"comparatorOutcomeModelSettings",
+			"weightsModelSettings",
+			"targetMetaModelSettings",
+			"comparatorMetaModelSettings"
+		)
 	}
-	if (!all(requiredFields %in% names(plceSettings)) || anyDuplicated(names(plceSettings))) {
+	hasRequiredFields <- all(requiredFields %in% names(plceSettings)) &&
+		!anyDuplicated(names(plceSettings))
+	hasExactXFields <- isX && !is.null(names(plceSettings)) &&
+		length(names(plceSettings)) == length(requiredFields) &&
+		!anyNA(names(plceSettings)) && setequal(x = names(plceSettings), y = requiredFields)
+	if (!hasRequiredFields || (isX && !hasExactXFields)) {
 		rlang::abort("plceSettings must contain all required fields without duplicate names.")
 	}
 	if (isS) {
@@ -383,6 +424,16 @@ validateLearnerSettings <- function(plceSettings) {
 			covariateIds = plceSettings$interactionCovariateIds,
 			argumentName = "interactionCovariateIds"
 		)
+	} else if (isT) {
+		validateOutcomeId(outcomeId = plceSettings$outcomeId)
+		validateBinaryOutcomeModelSettings(
+			settings = plceSettings$targetOutcomeModelSettings,
+			argumentName = "targetOutcomeModelSettings"
+		)
+		validateBinaryOutcomeModelSettings(
+			settings = plceSettings$comparatorOutcomeModelSettings,
+			argumentName = "comparatorOutcomeModelSettings"
+		)
 	} else {
 		validateOutcomeId(outcomeId = plceSettings$outcomeId)
 		validateBinaryOutcomeModelSettings(
@@ -392,6 +443,18 @@ validateLearnerSettings <- function(plceSettings) {
 		validateBinaryOutcomeModelSettings(
 			settings = plceSettings$comparatorOutcomeModelSettings,
 			argumentName = "comparatorOutcomeModelSettings"
+		)
+		validateBinaryOutcomeModelSettings(
+			settings = plceSettings$weightsModelSettings,
+			argumentName = "weightsModelSettings"
+		)
+		validateMetaModelSettings(
+			settings = plceSettings$targetMetaModelSettings,
+			argumentName = "targetMetaModelSettings"
+		)
+		validateMetaModelSettings(
+			settings = plceSettings$comparatorMetaModelSettings,
+			argumentName = "comparatorMetaModelSettings"
 		)
 	}
 	invisible(plceSettings)
@@ -411,13 +474,15 @@ newConfiguredLearner <- function(learnerClass, plceSettings) {
 
 #' Create an unfitted configured PLCE learner
 #'
-#' @param plceSettings An `SLearnerSettings` or `TLearnerSettings` object.
-#' @returns A configured, unfitted `SLearner` or `TLearner` R6 object.
+#' @param plceSettings An `SLearnerSettings`, `TLearnerSettings`, or
+#'   `XLearnerSettings` object.
+#' @returns A configured, unfitted `SLearner`, `TLearner`, or `XLearner` R6 object.
 #' @details S-learners fit one model with a treatment covariate; T-learners fit
 #'   separate target and comparator models. Adapters save fitted models and
 #'   normalize predictions to probabilities. `getModel()` returns the raw fitted
 #'   backend model for S-learners, or a named target/comparator list for T-learners.
 #'   Prediction returns comparator risk, target-treatment risk, and PLCE.
+#'   X-learners are configured placeholders and do not yet fit or predict.
 #' @examples
 #' settings <- createSLearnerSettings(
 #' 	outcomeId = 30L,
@@ -435,8 +500,20 @@ createPlceLearner <- function(plceSettings) {
 				what = "SLearnerSettings"
 			)) {
 				SLearner
-			} else {
+			} else if (inherits(
+				x = plceSettings,
+				what = "TLearnerSettings"
+			)) {
 				TLearner
+			} else if (inherits(
+				x = plceSettings,
+				what = "XLearnerSettings"
+			)) {
+				XLearner
+			} else {
+				rlang::abort(
+					"plceSettings must inherit from a supported learner settings class."
+				)
 			}
 			newConfiguredLearner(
 				learnerClass = learnerClass,
@@ -457,8 +534,18 @@ createPlceLearner <- function(plceSettings) {
 		what = "SLearnerSettings"
 	)) {
 		"S"
-	} else {
+	} else if (inherits(
+		x = plceSettings,
+		what = "TLearnerSettings"
+	)) {
 		"T"
+	} else if (inherits(
+		x = plceSettings,
+		what = "XLearnerSettings"
+	)) {
+		"X"
+	} else {
+		rlang::abort("plceSettings must inherit from a supported learner settings class.")
 	}
 	logPlceEvent(
 		level = "info",
