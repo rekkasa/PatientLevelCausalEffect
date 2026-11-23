@@ -165,62 +165,38 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "XLearner placeholder methods have no side effects",
+	desc = "XLearner prediction remains an unimplemented placeholder",
 	code = {
 		learner <- createPlceLearner(plceSettings = makeBoundaryXLearnerSettings())
 		data <- list(value = "unchanged")
 		population <- data.frame(rowId = 1L)
-		outputDirectory <- tempfile(pattern = "x-learner-placeholder-")
 		settings <- learner$getSettings()
 
 		testthat::expect_message(
-			object = learner$fit(
-				data = data,
-				outputDirectory = outputDirectory
-			),
-			regexp = "Not implemented"
-		)
-		testthat::expect_message(
 			object = learner$predict(data = data, population = population),
-			regexp = "Not implemented"
-		)
-		testthat::expect_message(
-			object = learner$getModel(),
 			regexp = "Not implemented"
 		)
 		messages <- character()
 		withCallingHandlers(
 			expr = {
-				learner$fit(data = data, outputDirectory = outputDirectory)
 				learner$predict(data = data, population = population)
-				learner$getModel()
 			},
 			message = function(condition) {
 				messages <<- c(messages, conditionMessage(condition))
 				invokeRestart("muffleMessage")
 			}
 		)
-		fitResult <- withVisible(suppressMessages(learner$fit(
-			data = data,
-			outputDirectory = outputDirectory
-		)))
 		predictResult <- withVisible(suppressMessages(learner$predict(
 			data = data,
 			population = population
 		)))
-		modelResult <- withVisible(suppressMessages(learner$getModel()))
 
-		testthat::expect_null(object = fitResult$value)
-		testthat::expect_false(object = fitResult$visible)
 		testthat::expect_null(object = predictResult$value)
 		testthat::expect_false(object = predictResult$visible)
-		testthat::expect_null(object = modelResult$value)
-		testthat::expect_false(object = modelResult$visible)
 		testthat::expect_identical(
 			object = trimws(messages),
-			expected = rep("Not implemented", 3L)
+			expected = "Not implemented"
 		)
-		testthat::expect_false(object = file.exists(outputDirectory))
 		testthat::expect_identical(object = data, expected = list(value = "unchanged"))
 		testthat::expect_identical(object = population, expected = data.frame(rowId = 1L))
 		testthat::expect_identical(object = learner$getSettings(), expected = settings)

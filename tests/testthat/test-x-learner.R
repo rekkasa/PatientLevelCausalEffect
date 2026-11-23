@@ -1,0 +1,651 @@
+makeXLearnerTestData <- function() {
+	rowIds <- c(5, 1, 6, 2, 7, 3, 8, 4)
+	treatment <- c(rep.int(1L, times = 4L), rep.int(0L, times = 4L))
+	covariateData <- FeatureExtraction::createEmptyCovariateData(
+		cohortIds = 1L,
+		aggregated = FALSE,
+		temporal = FALSE
+	)
+	covariateData$covariates <- data.frame(
+		rowId = rep.int(rowIds, times = 2L),
+		covariateId = rep(x = c(101L, 102L), each = length(rowIds)),
+		covariateValue = c(rowIds / 10, rev(rowIds) / 10),
+		stringsAsFactors = FALSE
+	)
+	covariateData$covariateRef <- data.frame(
+		covariateId = c(101L, 102L),
+		covariateName = c("Feature 101", "Feature 102"),
+		analysisId = c(1L, 1L),
+		conceptId = c(0, 0),
+		stringsAsFactors = FALSE
+	)
+	covariateData$analysisRef <- data.frame(
+		analysisId = 1L,
+		analysisName = "Baseline",
+		domainId = "Measurement",
+		startDay = -30L,
+		endDay = -1L,
+		isBinary = "N",
+		missingMeansZero = "Y",
+		stringsAsFactors = FALSE
+	)
+	population <- data.frame(
+		rowId = rowIds,
+		subjectId = rowIds + 1000L,
+		treatment = treatment,
+		cohortDefinitionId = ifelse(
+			test = treatment == 1L,
+			yes = 10L,
+			no = 20L
+		),
+		indexDate = as.Date(rep.int("2020-01-01", times = length(rowIds))),
+		cohortEndDate = as.Date(rep.int("2020-01-20", times = length(rowIds))),
+		observationPeriodStartDate = as.Date(
+			rep.int("2019-01-01", times = length(rowIds))
+		),
+		observationPeriodEndDate = as.Date(
+			rep.int("2020-01-31", times = length(rowIds))
+		),
+		followUpEndDate = as.Date(rep.int("2020-01-20", times = length(rowIds))),
+		stringsAsFactors = FALSE
+	)
+	outcomes <- data.frame(
+		rowId = c(5, 1, 7, 3),
+		outcomeId = rep.int(30L, times = 4L),
+		outcomeDate = as.Date(rep.int("2020-01-06", times = 4L)),
+		daysToEvent = rep.int(5L, times = 4L),
+		stringsAsFactors = FALSE
+	)
+	PatientLevelCausalEffect:::newPlceData(
+		covariateData = covariateData,
+		population = population,
+		outcomes = outcomes,
+		studySettings = createPlceStudySettings(
+			targetId = 10L,
+			comparatorId = 20L,
+			outcomeIds = 30L,
+			riskWindowEnd = 14L
+		)
+	)
+}
+
+makeXLearnerTestSettings <- function() {
+	outcomeModelSettings <- createGlmnetOutcomeModelSettings(lambda = 0.1)
+	metaModelSettings <- createLinearRegressionMetaModelSettings(lambda = 0.1)
+	createXLearnerSettings(
+		outcomeId = 30L,
+		targetOutcomeModelSettings = outcomeModelSettings,
+		comparatorOutcomeModelSettings = outcomeModelSettings,
+		weightsModelSettings = outcomeModelSettings,
+		targetMetaModelSettings = metaModelSettings,
+		comparatorMetaModelSettings = metaModelSettings
+	)
+}
+
+makeXLearnerTestState <- function(failureStage = NULL, logFails = FALSE) {
+	state <- new.env(parent = emptyenv())
+	state$failureStage <- failureStage
+	state$logFails <- logFails
+	state$factoryCalls <- list()
+	state$outcomeCalls <- list()
+	state$weightsCalls <- list()
+	state$pseudoCalls <- list()
+	state$metaCalls <- list()
+	state$rawModels <- list()
+	state$events <- list()
+	state$runNumber <- 0L
+	state$metaCount <- 0L
+	state
+}
+
+resetXLearnerTestState <- function(state, failureStage = NULL) {
+	state$failureStage <- failureStage
+	state$factoryCalls <- list()
+	state$outcomeCalls <- list()
+	state$weightsCalls <- list()
+	state$pseudoCalls <- list()
+	state$metaCalls <- list()
+	state$rawModels <- list()
+	state$events <- list()
+	state$runNumber <- 0L
+	state$metaCount <- 0L
+	invisible(state)
+}
+
+makeXLearnerTestAdapter <- function(component, state) {
+	fitted <- FALSE
+	adapter <- list(
+		fit = function(data, population, outputDirectory) {
+			state$outcomeCalls[[length(state$outcomeCalls) + 1L]] <<- list(
+				component = component,
+				data = data,
+				population = population,
+				outputDirectory = outputDirectory
+			)
+			if (identical(state$failureStage, component)) {
+				rlang::abort(paste("simulated", component, "failure"))
+			}
+			dir.create(path = outputDirectory, recursive = TRUE)
+			if (identical(state$failureStage, paste0(component, "Persistence"))) {
+				rlang::abort(paste("simulated", component, "persistence failure"))
+			}
+			file.create(file.path(outputDirectory, "mock-model"))
+			state$runNumber <- state$runNumber + 1L
+			rawModel <- structure(
+				.Data = list(component = component, run = state$runNumber),
+				class = "glmnet"
+			)
+			state$rawModels[[component]] <- rawModel
+			fitted <<- TRUE
+			rawModel
+		},
+		isFitted = function() fitted
+	)
+	class(adapter) <- "GlmnetOutcomeModel"
+	adapter
+}
+
+mockXLearnerDependencies <- function(state) {
+	testthat::local_mocked_bindings(
+		createOutcomeModel = function(outcomeModelSettings) {
+			component <- c("targetOutcome", "comparatorOutcome")[[
+				length(state$factoryCalls) + 1L
+			]]
+			state$factoryCalls[[length(state$factoryCalls) + 1L]] <<- outcomeModelSettings
+			makeXLearnerTestAdapter(component = component, state = state)
+		},
+		fitWeightsModel = function(data, settings, population, outputDirectory) {
+			state$weightsCalls[[length(state$weightsCalls) + 1L]] <<- list(
+				data = data,
+				settings = settings,
+				population = population,
+				outputDirectory = outputDirectory
+			)
+			if (identical(state$failureStage, "weights")) {
+				rlang::abort("simulated weights failure")
+			}
+			dir.create(path = outputDirectory, recursive = TRUE)
+			if (identical(state$failureStage, "weightsPersistence")) {
+				rlang::abort("simulated weights persistence failure")
+			}
+			weightsModel <- list(isFitted = function() TRUE)
+			class(weightsModel) <- "GlmnetOutcomeModel"
+			state$runNumber <- state$runNumber + 1L
+			fittedModel <- structure(
+				.Data = list(component = "weights", run = state$runNumber),
+				class = "glmnet"
+			)
+			state$rawModels$weights <- fittedModel
+			if (identical(state$failureStage, "propensityScores")) {
+				rlang::abort("simulated propensity scores failure")
+			}
+			propensityScores <- data.frame(
+				rowId = population$rowId,
+				treatment = population$treatment,
+				propensityScore = rep.int(0.5, times = nrow(population)),
+				stringsAsFactors = FALSE
+			)
+			list(
+				weightsModel = weightsModel,
+				fittedModel = fittedModel,
+				propensityScores = propensityScores
+			)
+		},
+		generatePseudoPopulation = function(
+			data,
+			outcomeId,
+			targetOutcomeModel,
+			comparatorOutcomeModel
+		) {
+			state$pseudoCalls[[length(state$pseudoCalls) + 1L]] <<- list(
+				data = data,
+				outcomeId = outcomeId,
+				targetOutcomeModel = targetOutcomeModel,
+				comparatorOutcomeModel = comparatorOutcomeModel
+			)
+			if (identical(state$failureStage, "pseudoPopulation")) {
+				rlang::abort("simulated pseudo population failure")
+			}
+			population <- PatientLevelCausalEffect:::deriveTrainingPopulation(
+				data = data,
+				outcomeId = outcomeId
+			)
+			population$pseudoOutcome <- ifelse(
+				test = population$treatment == 1L,
+				yes = 0.25,
+				no = -0.25
+			)
+			population
+		},
+		fitMetaModel = function(data, settings, population, outputDirectory) {
+			state$metaCount <- state$metaCount + 1L
+			component <- c("targetMeta", "comparatorMeta")[[state$metaCount]]
+			state$metaCalls[[length(state$metaCalls) + 1L]] <<- list(
+				component = component,
+				data = data,
+				settings = settings,
+				population = population,
+				outputDirectory = outputDirectory
+			)
+			if (identical(state$failureStage, component)) {
+				rlang::abort(paste("simulated", component, "failure"))
+			}
+			dir.create(path = outputDirectory, recursive = TRUE)
+			if (identical(state$failureStage, paste0(component, "Persistence"))) {
+				rlang::abort(paste("simulated", component, "persistence failure"))
+			}
+			metaModel <- list(isFitted = function() TRUE)
+			class(metaModel) <- "GlmnetOutcomeModel"
+			state$runNumber <- state$runNumber + 1L
+			fittedModel <- structure(
+				.Data = list(component = component, run = state$runNumber),
+				class = "glmnet"
+			)
+			state$rawModels[[component]] <- fittedModel
+			list(metaModel = metaModel, fittedModel = fittedModel)
+		},
+		logPlceEvent = function(level, event, fields) {
+			if (isTRUE(state$logFails)) {
+				rlang::abort("simulated logging failure")
+			}
+			state$events[[length(state$events) + 1L]] <<- list(
+				level = level,
+				event = event,
+				fields = fields
+			)
+		},
+		.package = "PatientLevelCausalEffect",
+		.env = parent.frame()
+	)
+}
+
+testthat::test_that(
+	desc = "XLearner fits five models atomically and exposes raw models",
+	code = {
+		plceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(plceData))
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(plceData@outcomes)
+		settings <- makeXLearnerTestSettings()
+		learner <- createPlceLearner(plceSettings = settings)
+		state <- makeXLearnerTestState()
+		mockXLearnerDependencies(state = state)
+		outputDirectory <- tempfile(pattern = "x-learner-fit-")
+		withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+
+		testthat::expect_false(object = learner$isFitted())
+		testthat::expect_error(object = learner$getModel(), regexp = "Call fit")
+		result <- withVisible(learner$fit(data = plceData, outputDirectory = outputDirectory))
+
+		testthat::expect_false(object = result$visible)
+		testthat::expect_identical(object = result$value, expected = learner)
+		testthat::expect_true(object = learner$isFitted())
+		testthat::expect_identical(
+			object = learner$getModel(),
+			expected = list(
+				targetOutcome = state$rawModels$targetOutcome,
+				comparatorOutcome = state$rawModels$comparatorOutcome,
+				weights = state$rawModels$weights,
+				targetMeta = state$rawModels$targetMeta,
+				comparatorMeta = state$rawModels$comparatorMeta
+			)
+		)
+		testthat::expect_identical(
+			object = state$factoryCalls,
+			expected = list(
+				settings$targetOutcomeModelSettings,
+				settings$comparatorOutcomeModelSettings
+			)
+		)
+		testthat::expect_identical(
+			object = state$outcomeCalls[[1L]]$population$rowId,
+			expected = c(5, 1, 6, 2)
+		)
+		testthat::expect_identical(
+			object = state$outcomeCalls[[2L]]$population$rowId,
+			expected = c(7, 3, 8, 4)
+		)
+		testthat::expect_identical(
+			object = state$weightsCalls[[1L]]$population$rowId,
+			expected = c(5, 1, 6, 2, 7, 3, 8, 4)
+		)
+		testthat::expect_identical(
+			object = state$weightsCalls[[1L]]$settings,
+			expected = settings$weightsModelSettings
+		)
+		testthat::expect_identical(
+			object = state$pseudoCalls[[1L]]$targetOutcomeModel,
+			expected = learner$.__enclos_env__$private$targetOutcomeModel
+		)
+		testthat::expect_identical(
+			object = state$pseudoCalls[[1L]]$comparatorOutcomeModel,
+			expected = learner$.__enclos_env__$private$comparatorOutcomeModel
+		)
+		testthat::expect_identical(
+			object = state$metaCalls[[1L]]$population$rowId,
+			expected = c(5, 1, 6, 2)
+		)
+		testthat::expect_identical(
+			object = state$metaCalls[[2L]]$population$rowId,
+			expected = c(7, 3, 8, 4)
+		)
+		testthat::expect_identical(
+			object = lapply(state$metaCalls, `[[`, "settings"),
+			expected = list(
+				settings$targetMetaModelSettings,
+				settings$comparatorMetaModelSettings
+			)
+		)
+		testthat::expect_identical(
+			object = vapply(
+				X = state$outcomeCalls,
+				FUN = `[[`,
+				FUN.VALUE = character(1L),
+				"outputDirectory"
+			),
+			expected = c(
+				file.path(outputDirectory, "target"),
+				file.path(outputDirectory, "comparator")
+			)
+		)
+		testthat::expect_identical(
+			object = state$weightsCalls[[1L]]$outputDirectory,
+			expected = file.path(outputDirectory, "weights")
+		)
+		testthat::expect_identical(
+			object = vapply(
+				X = state$metaCalls,
+				FUN = `[[`,
+				FUN.VALUE = character(1L),
+				"outputDirectory"
+			),
+			expected = c(
+				file.path(outputDirectory, "target-meta"),
+				file.path(outputDirectory, "comparator-meta")
+			)
+		)
+		testthat::expect_true(object = all(dir.exists(c(
+			file.path(outputDirectory, "target"),
+			file.path(outputDirectory, "comparator"),
+			file.path(outputDirectory, "weights"),
+			file.path(outputDirectory, "target-meta"),
+			file.path(outputDirectory, "comparator-meta")
+		))))
+		testthat::expect_false(object = exists(
+			x = "propensityScores",
+			envir = learner$.__enclos_env__$private,
+			inherits = FALSE
+		))
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData@population),
+			expected = originalPopulation
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
+			expected = originalCovariates
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData@outcomes),
+			expected = originalOutcomes
+		)
+		eventNames <- vapply(
+			X = state$events,
+			FUN = `[[`,
+			FUN.VALUE = character(1L),
+			"event"
+		)
+		testthat::expect_identical(
+			object = eventNames,
+			expected = c("x_learner.fit.started", "x_learner.fit.completed")
+		)
+		privateState <- learner$.__enclos_env__$private
+		privateState$weightsFittedModel <- NULL
+		testthat::expect_false(object = learner$isFitted())
+		testthat::expect_error(object = learner$getModel(), regexp = "Call fit")
+	}
+)
+
+testthat::test_that(
+	desc = "XLearner rejects core validation failures before adapter creation",
+	code = {
+		plceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(plceData))
+		state <- makeXLearnerTestState()
+		mockXLearnerDependencies(state = state)
+
+		randomForestSettings <- makeXLearnerTestSettings()
+		randomForestSettings$targetMetaModelSettings <- createRandomForestMetaModelSettings()
+		randomForestLearner <- createPlceLearner(plceSettings = randomForestSettings)
+		randomForestDirectory <- tempfile(pattern = "x-learner-random-forest-")
+		withr::defer(expr = unlink(x = randomForestDirectory, recursive = TRUE))
+		testthat::expect_error(
+			object = randomForestLearner$fit(
+				data = plceData,
+				outputDirectory = randomForestDirectory
+			),
+			regexp = "targetMetaModelSettings.*only linear-regression"
+		)
+		testthat::expect_length(object = state$factoryCalls, n = 0L)
+		testthat::expect_false(object = dir.exists(randomForestDirectory))
+
+		plpSettings <- makeXLearnerTestSettings()
+		plpSettings$weightsModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = structure(
+				.Data = list(param = list(), settings = list(modelType = "survival")),
+				class = "modelSettings"
+			)
+		)
+		plpLearner <- createPlceLearner(plceSettings = plpSettings)
+		plpDirectory <- tempfile(pattern = "x-learner-nonbinary-plp-")
+		withr::defer(expr = unlink(x = plpDirectory, recursive = TRUE))
+		testthat::expect_error(
+			object = plpLearner$fit(data = plceData, outputDirectory = plpDirectory),
+			regexp = "weightsModelSettings.*binary PLP"
+		)
+		testthat::expect_length(object = state$factoryCalls, n = 0L)
+		testthat::expect_false(object = dir.exists(plpDirectory))
+
+		invalidDataDirectory <- tempfile(pattern = "x-learner-invalid-data-")
+		withr::defer(expr = unlink(x = invalidDataDirectory, recursive = TRUE))
+		testthat::expect_error(
+			object = createPlceLearner(plceSettings = makeXLearnerTestSettings())$fit(
+				data = list(),
+				outputDirectory = invalidDataDirectory
+			),
+			regexp = "PlceData"
+		)
+		testthat::expect_length(object = state$factoryCalls, n = 0L)
+		testthat::expect_false(object = dir.exists(invalidDataDirectory))
+
+		oneClassData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(oneClassData))
+		oneClassData@outcomes <- PatientLevelCausalEffect:::collectTable(
+			oneClassData@outcomes
+		)[1L, , drop = FALSE]
+		oneClassDirectory <- tempfile(pattern = "x-learner-one-class-")
+		withr::defer(expr = unlink(x = oneClassDirectory, recursive = TRUE))
+		testthat::expect_error(
+			object = createPlceLearner(plceSettings = makeXLearnerTestSettings())$fit(
+				data = oneClassData,
+				outputDirectory = oneClassDirectory
+			),
+			regexp = "Each treatment arm"
+		)
+		testthat::expect_length(object = state$factoryCalls, n = 0L)
+
+		populatedDirectory <- tempfile(pattern = "x-learner-populated-")
+		dir.create(path = populatedDirectory)
+		file.create(file.path(populatedDirectory, "existing-file"))
+		withr::defer(expr = unlink(x = populatedDirectory, recursive = TRUE))
+		testthat::expect_error(
+			object = createPlceLearner(plceSettings = makeXLearnerTestSettings())$fit(
+				data = plceData,
+				outputDirectory = populatedDirectory
+			),
+			regexp = "outputDirectory must be empty"
+		)
+		testthat::expect_length(object = state$factoryCalls, n = 0L)
+	}
+)
+
+testthat::test_that(
+	desc = "XLearner fits and persists all glmnet model components",
+	code = {
+		plceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(plceData))
+		learner <- createPlceLearner(plceSettings = makeXLearnerTestSettings())
+		outputDirectory <- tempfile(pattern = "x-learner-glmnet-")
+		withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+
+		suppressWarnings(learner$fit(data = plceData, outputDirectory = outputDirectory))
+
+		models <- learner$getModel()
+		testthat::expect_true(object = learner$isFitted())
+		testthat::expect_identical(
+			object = names(models),
+			expected = c(
+				"targetOutcome",
+				"comparatorOutcome",
+				"weights",
+				"targetMeta",
+				"comparatorMeta"
+			)
+		)
+		testthat::expect_true(object = all(vapply(
+			X = models,
+			FUN = inherits,
+			FUN.VALUE = logical(1L),
+			what = "glmnet"
+		)))
+		testthat::expect_true(object = all(file.exists(c(
+			file.path(outputDirectory, "target", "model.rds"),
+			file.path(outputDirectory, "comparator", "model.rds"),
+			file.path(outputDirectory, "weights", "model.rds"),
+			file.path(outputDirectory, "target-meta", "model.rds"),
+			file.path(outputDirectory, "comparator-meta", "model.rds")
+		))))
+	}
+)
+
+testthat::test_that(
+	desc = "XLearner failures leave no partial fitted state",
+	code = {
+		plceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(plceData))
+		state <- makeXLearnerTestState()
+		mockXLearnerDependencies(state = state)
+		failureStages <- c(
+			"targetOutcome",
+			"comparatorOutcome",
+			"weights",
+			"propensityScores",
+			"pseudoPopulation",
+			"targetMeta",
+			"comparatorMeta",
+			"targetOutcomePersistence"
+		)
+
+		for (failureStage in failureStages) {
+			resetXLearnerTestState(state = state, failureStage = failureStage)
+			learner <- createPlceLearner(plceSettings = makeXLearnerTestSettings())
+			outputDirectory <- tempfile(pattern = "x-learner-failure-")
+			withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+			testthat::expect_error(
+				object = learner$fit(data = plceData, outputDirectory = outputDirectory),
+				regexp = "simulated"
+			)
+			testthat::expect_false(object = learner$isFitted())
+			testthat::expect_error(object = learner$getModel(), regexp = "Call fit")
+			eventNames <- vapply(
+				X = state$events,
+				FUN = `[[`,
+				FUN.VALUE = character(1L),
+				"event"
+			)
+			testthat::expect_true(object = "x_learner.fit.failed" %in% eventNames)
+			testthat::expect_false(object = "x_learner.fit.completed" %in% eventNames)
+			testthat::expect_true(object = dir.exists(outputDirectory))
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "XLearner preserves prior fitted state after failed refitting",
+	code = {
+		plceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(plceData))
+		state <- makeXLearnerTestState()
+		mockXLearnerDependencies(state = state)
+		learner <- createPlceLearner(plceSettings = makeXLearnerTestSettings())
+		firstDirectory <- tempfile(pattern = "x-learner-first-fit-")
+		secondDirectory <- tempfile(pattern = "x-learner-second-fit-")
+		withr::defer(expr = unlink(x = firstDirectory, recursive = TRUE))
+		withr::defer(expr = unlink(x = secondDirectory, recursive = TRUE))
+
+		learner$fit(data = plceData, outputDirectory = firstDirectory)
+		firstModels <- learner$getModel()
+		privateState <- learner$.__enclos_env__$private
+		firstTargetAdapter <- privateState$targetOutcomeModel
+		firstComparatorAdapter <- privateState$comparatorOutcomeModel
+		firstWeightsAdapter <- privateState$weightsModel
+		firstTargetMetaAdapter <- privateState$targetMetaModel
+		firstComparatorMetaAdapter <- privateState$comparatorMetaModel
+		resetXLearnerTestState(state = state, failureStage = "comparatorMeta")
+
+		testthat::expect_error(
+			object = learner$fit(data = plceData, outputDirectory = secondDirectory),
+			regexp = "simulated comparatorMeta failure"
+		)
+		testthat::expect_true(object = learner$isFitted())
+		testthat::expect_identical(object = learner$getModel(), expected = firstModels)
+		testthat::expect_identical(
+			object = privateState$targetOutcomeModel,
+			expected = firstTargetAdapter
+		)
+		testthat::expect_identical(
+			object = privateState$comparatorOutcomeModel,
+			expected = firstComparatorAdapter
+		)
+		testthat::expect_identical(
+			object = privateState$weightsModel,
+			expected = firstWeightsAdapter
+		)
+		testthat::expect_identical(
+			object = privateState$targetMetaModel,
+			expected = firstTargetMetaAdapter
+		)
+		testthat::expect_identical(
+			object = privateState$comparatorMetaModel,
+			expected = firstComparatorMetaAdapter
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "XLearner preserves fitting results and errors when logging fails",
+	code = {
+		plceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(plceData))
+		state <- makeXLearnerTestState(logFails = TRUE)
+		learner <- createPlceLearner(plceSettings = makeXLearnerTestSettings())
+		failureLearner <- createPlceLearner(plceSettings = makeXLearnerTestSettings())
+		mockXLearnerDependencies(state = state)
+		outputDirectory <- tempfile(pattern = "x-learner-logging-")
+		withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+
+		testthat::expect_silent(
+			learner$fit(data = plceData, outputDirectory = outputDirectory)
+		)
+		testthat::expect_true(object = learner$isFitted())
+
+		resetXLearnerTestState(state = state, failureStage = "targetOutcome")
+		failureDirectory <- tempfile(pattern = "x-learner-logging-failure-")
+		withr::defer(expr = unlink(x = failureDirectory, recursive = TRUE))
+		testthat::expect_error(
+			object = failureLearner$fit(data = plceData, outputDirectory = failureDirectory),
+			regexp = "simulated targetOutcome failure"
+		)
+		testthat::expect_false(object = failureLearner$isFitted())
+	}
+)

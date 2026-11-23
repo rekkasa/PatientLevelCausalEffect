@@ -357,6 +357,18 @@ TLearner <- R6::R6Class(
 XLearner <- R6::R6Class(
 	classname = "XLearner",
 	inherit = MetaLearner,
+	private = list(
+		targetOutcomeModel = NULL,
+		comparatorOutcomeModel = NULL,
+		weightsModel = NULL,
+		targetMetaModel = NULL,
+		comparatorMetaModel = NULL,
+		targetFittedModel = NULL,
+		comparatorFittedModel = NULL,
+		weightsFittedModel = NULL,
+		targetMetaFittedModel = NULL,
+		comparatorMetaFittedModel = NULL
+	),
 	public = list(
 		initialize = function(plceSettings) {
 			validateLearnerSettings(plceSettings = plceSettings)
@@ -366,16 +378,233 @@ XLearner <- R6::R6Class(
 			super$initialize(plceSettings = plceSettings)
 		},
 		fit = function(data, outputDirectory) {
-			message("Not implemented")
-			invisible(NULL)
+			startTime <- proc.time()[["elapsed"]]
+			logSLearnerEvent(
+				level = "info",
+				event = "x_learner.fit.started",
+				fields = list(learner_type = "X")
+			)
+			tryCatch(
+				expr = {
+					settings <- self$getSettings()
+					validateLearnerSettings(plceSettings = settings)
+					for (settingName in c(
+						"targetMetaModelSettings",
+						"comparatorMetaModelSettings"
+					)) {
+						if (!inherits(
+							x = settings[[settingName]],
+							what = "LinearRegressionMetaModelSettings"
+						)) {
+							rlang::abort(paste0(
+								settingName,
+								" must inherit from LinearRegressionMetaModelSettings; ",
+								"XLearner$fit() supports only linear-regression meta-models."
+							))
+						}
+					}
+					for (settingName in c(
+						"targetOutcomeModelSettings",
+						"comparatorOutcomeModelSettings",
+						"weightsModelSettings"
+					)) {
+						outcomeModelSettings <- settings[[settingName]]
+						validateBinaryOutcomeModelSettings(
+							settings = outcomeModelSettings,
+							argumentName = settingName
+						)
+						if (identical(outcomeModelSettings$backend, "plp")) {
+							modelSettings <- outcomeModelSettings$modelSettings
+							modelType <- if (is.list(modelSettings) &&
+								is.list(modelSettings$settings)) {
+								modelSettings$settings$modelType
+							} else {
+								NULL
+							}
+							if (!identical(modelType, "binary")) {
+								rlang::abort(paste0(
+									settingName,
+									" must configure a binary PLP outcome model."
+								))
+							}
+						}
+					}
+					validatePlceData(
+						data = data,
+						purpose = "training",
+						outcomeId = settings$outcomeId
+					)
+					validateNoTreatmentCovariate(data = data)
+					validateOutcomeModelOutputDirectory(outputDirectory = outputDirectory)
+					trainingPopulation <- deriveTrainingPopulation(
+						data = data,
+						outcomeId = settings$outcomeId
+					)
+					validateTreatmentArmOutcomes(trainingPopulation = trainingPopulation)
+					targetPopulation <- trainingPopulation[
+						trainingPopulation$treatment == 1L,
+						,
+						drop = FALSE
+					]
+					comparatorPopulation <- trainingPopulation[
+						trainingPopulation$treatment == 0L,
+						,
+						drop = FALSE
+					]
+					targetOutcomeModel <- createOutcomeModel(
+						outcomeModelSettings = settings$targetOutcomeModelSettings
+					)
+					comparatorOutcomeModel <- createOutcomeModel(
+						outcomeModelSettings = settings$comparatorOutcomeModelSettings
+					)
+					targetFittedModel <- targetOutcomeModel$fit(
+						data = data,
+						population = targetPopulation,
+						outputDirectory = file.path(outputDirectory, "target")
+					)
+					comparatorFittedModel <- comparatorOutcomeModel$fit(
+						data = data,
+						population = comparatorPopulation,
+						outputDirectory = file.path(outputDirectory, "comparator")
+					)
+					weightsResult <- fitWeightsModel(
+						data = data,
+						settings = settings$weightsModelSettings,
+						population = trainingPopulation,
+						outputDirectory = file.path(outputDirectory, "weights")
+					)
+					pseudoPopulation <- generatePseudoPopulation(
+						data = data,
+						outcomeId = settings$outcomeId,
+						targetOutcomeModel = targetOutcomeModel,
+						comparatorOutcomeModel = comparatorOutcomeModel
+					)
+					targetMetaPopulation <- pseudoPopulation[
+						pseudoPopulation$treatment == 1L,
+						,
+						drop = FALSE
+					]
+					comparatorMetaPopulation <- pseudoPopulation[
+						pseudoPopulation$treatment == 0L,
+						,
+						drop = FALSE
+					]
+					targetMetaResult <- fitMetaModel(
+						data = data,
+						settings = settings$targetMetaModelSettings,
+						population = targetMetaPopulation,
+						outputDirectory = file.path(outputDirectory, "target-meta")
+					)
+					comparatorMetaResult <- fitMetaModel(
+						data = data,
+						settings = settings$comparatorMetaModelSettings,
+						population = comparatorMetaPopulation,
+						outputDirectory = file.path(outputDirectory, "comparator-meta")
+					)
+					adapters <- list(
+						targetOutcomeModel,
+						comparatorOutcomeModel,
+						weightsResult$weightsModel,
+						targetMetaResult$metaModel,
+						comparatorMetaResult$metaModel
+					)
+					if (!all(vapply(
+						X = adapters,
+						FUN = function(adapter) {
+							!is.null(adapter) && is.function(adapter$isFitted) &&
+								isTRUE(adapter$isFitted())
+						},
+						FUN.VALUE = logical(1L)
+					))) {
+						rlang::abort("X-learner model adapters must retain fitted models.")
+					}
+					fittedModels <- list(
+						targetFittedModel,
+						comparatorFittedModel,
+						weightsResult$fittedModel,
+						targetMetaResult$fittedModel,
+						comparatorMetaResult$fittedModel
+					)
+					if (any(vapply(
+						X = fittedModels,
+						FUN = is.null,
+						FUN.VALUE = logical(1L)
+					))) {
+						rlang::abort("X-learner fitting did not return all raw backend models.")
+					}
+					private$targetOutcomeModel <- targetOutcomeModel
+					private$comparatorOutcomeModel <- comparatorOutcomeModel
+					private$weightsModel <- weightsResult$weightsModel
+					private$targetMetaModel <- targetMetaResult$metaModel
+					private$comparatorMetaModel <- comparatorMetaResult$metaModel
+					private$targetFittedModel <- targetFittedModel
+					private$comparatorFittedModel <- comparatorFittedModel
+					private$weightsFittedModel <- weightsResult$fittedModel
+					private$targetMetaFittedModel <- targetMetaResult$fittedModel
+					private$comparatorMetaFittedModel <- comparatorMetaResult$fittedModel
+					logSLearnerEvent(
+						level = "info",
+						event = "x_learner.fit.completed",
+						fields = list(
+							learner_type = "X",
+							outcome_id = settings$outcomeId,
+							row_count = nrow(trainingPopulation),
+							elapsed_seconds = proc.time()[["elapsed"]] - startTime
+						)
+					)
+					invisible(self)
+				},
+				error = function(error) {
+					logSLearnerEvent(
+						level = "error",
+						event = "x_learner.fit.failed",
+						fields = list(learner_type = "X")
+					)
+					stop(error)
+				}
+			)
 		},
 		predict = function(data, population) {
 			message("Not implemented")
 			invisible(NULL)
 		},
 		getModel = function() {
-			message("Not implemented")
-			invisible(NULL)
+			validateFittedState(isFitted = self$isFitted())
+			list(
+				targetOutcome = private$targetFittedModel,
+				comparatorOutcome = private$comparatorFittedModel,
+				weights = private$weightsFittedModel,
+				targetMeta = private$targetMetaFittedModel,
+				comparatorMeta = private$comparatorMetaFittedModel
+			)
+		},
+		isFitted = function() {
+			adapters <- list(
+				private$targetOutcomeModel,
+				private$comparatorOutcomeModel,
+				private$weightsModel,
+				private$targetMetaModel,
+				private$comparatorMetaModel
+			)
+			fittedModels <- list(
+				private$targetFittedModel,
+				private$comparatorFittedModel,
+				private$weightsFittedModel,
+				private$targetMetaFittedModel,
+				private$comparatorMetaFittedModel
+			)
+			all(vapply(
+				X = adapters,
+				FUN = function(adapter) {
+					!is.null(adapter) && is.function(adapter$isFitted) &&
+						isTRUE(adapter$isFitted())
+				},
+				FUN.VALUE = logical(1L)
+			)) && all(!vapply(
+				X = fittedModels,
+				FUN = is.null,
+				FUN.VALUE = logical(1L)
+			))
 		}
 	)
 )
