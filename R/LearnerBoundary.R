@@ -565,8 +565,91 @@ XLearner <- R6::R6Class(
 			)
 		},
 		predict = function(data, population) {
-			message("Not implemented")
-			invisible(NULL)
+			startTime <- proc.time()[["elapsed"]]
+			logSLearnerEvent(
+				level = "info",
+				event = "x_learner.predict.started",
+				fields = list(learner_type = "X")
+			)
+			tryCatch(
+				expr = {
+					validateFittedState(isFitted = self$isFitted())
+					validatePlceData(data = data, purpose = "prediction")
+					validateOutcomeModelPredictionPopulation(
+						data = data,
+						population = population
+					)
+					tau_0 <- private$comparatorMetaModel$predict(
+						data = data,
+						population = population
+					)
+					tau_1 <- private$targetMetaModel$predict(
+						data = data,
+						population = population
+					)
+					weight <- private$weightsModel$predict(
+						data = data,
+						population = population
+					)
+					validateOutcomeModelPredictions(
+						predictions = tau_0,
+						rowIds = population$rowId,
+						outcomeType = "continuous"
+					)
+					validateOutcomeModelPredictions(
+						predictions = tau_1,
+						rowIds = population$rowId,
+						outcomeType = "continuous"
+					)
+					validateOutcomeModelPredictions(
+						predictions = weight,
+						rowIds = population$rowId,
+						outcomeType = "binary"
+					)
+					if (any(tau_0 < -1 | tau_0 > 1) ||
+						any(tau_1 < -1 | tau_1 > 1)) {
+						rlang::abort(
+							message = stringr::str_c(
+								"X-learner meta-model predictions must be finite ",
+								"values in [-1, 1]."
+							)
+						)
+					}
+					plce <- weight * tau_0 + (1 - weight) * tau_1
+					if (anyNA(plce) || !all(is.finite(plce)) ||
+						any(plce < -1 | plce > 1)) {
+						rlang::abort(
+							message = "plce must contain finite values in [-1, 1]."
+						)
+					}
+					result <- data.frame(
+						rowId = population$rowId,
+						tau_0 = tau_0,
+						tau_1 = tau_1,
+						weight = weight,
+						plce = plce,
+						stringsAsFactors = FALSE
+					)
+					logSLearnerEvent(
+						level = "info",
+						event = "x_learner.predict.completed",
+						fields = list(
+							learner_type = "X",
+							row_count = nrow(result),
+							elapsed_seconds = proc.time()[["elapsed"]] - startTime
+						)
+					)
+					result
+				},
+				error = function(error) {
+					logSLearnerEvent(
+						level = "error",
+						event = "x_learner.predict.failed",
+						fields = list(learner_type = "X")
+					)
+					stop(error)
+				}
+			)
 		},
 		getModel = function() {
 			validateFittedState(isFitted = self$isFitted())

@@ -165,41 +165,18 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "XLearner prediction remains an unimplemented placeholder",
+	desc = "XLearner prediction requires a fitted learner",
 	code = {
 		learner <- createPlceLearner(plceSettings = makeBoundaryXLearnerSettings())
 		data <- list(value = "unchanged")
 		population <- data.frame(rowId = 1L)
-		settings <- learner$getSettings()
 
-		testthat::expect_message(
+		testthat::expect_error(
 			object = learner$predict(data = data, population = population),
-			regexp = "Not implemented"
-		)
-		messages <- character()
-		withCallingHandlers(
-			expr = {
-				learner$predict(data = data, population = population)
-			},
-			message = function(condition) {
-				messages <<- c(messages, conditionMessage(condition))
-				invokeRestart("muffleMessage")
-			}
-		)
-		predictResult <- withVisible(suppressMessages(learner$predict(
-			data = data,
-			population = population
-		)))
-
-		testthat::expect_null(object = predictResult$value)
-		testthat::expect_false(object = predictResult$visible)
-		testthat::expect_identical(
-			object = trimws(messages),
-			expected = "Not implemented"
+			regexp = "Call fit"
 		)
 		testthat::expect_identical(object = data, expected = list(value = "unchanged"))
 		testthat::expect_identical(object = population, expected = data.frame(rowId = 1L))
-		testthat::expect_identical(object = learner$getSettings(), expected = settings)
 		testthat::expect_false(object = learner$isFitted())
 	}
 )
