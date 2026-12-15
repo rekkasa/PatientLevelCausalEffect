@@ -70,13 +70,30 @@ scalar fits a fixed penalty. `alpha` ranges from zero (ridge) to one (lasso).
 The internal outcome model adapter also supports `outcomeType = "continuous"`
 with explicitly supplied responses, for future pseudo-outcome learners. S- and
 T-learners still require binary outcomes; continuous clinical endpoints are not
-extracted. PLP model settings are passed through to PatientLevelPrediction.
+extracted. PLP model settings are passed through to PatientLevelPrediction, with
+the S-learner Ridge treatment exemption described below.
 
 Binary tuning requires at least `nfolds` observations of each outcome class in
 the model's training population (each arm for a T-learner). Lower `nfolds` or set
 an explicit lambda for smaller populations. glmnet requires at least two feature
 columns and standardizes covariates internally. Tuning folds are not causal
 cross-fitting folds and do not group repeated episodes of the same subject.
+
+For supported regularized S-learner fits, treatment covariate ID `999` is left
+unpenalized by default. Native glmnet S-learners pass a column-aligned
+`penalty.factor` of zero for `999` to both explicit-lambda and cross-validated
+fits; baseline features remain penalized. Recognized PLP Ridge logistic models
+created with `PatientLevelPrediction::setRidgeRegression()` add `999` to the
+Cyclops prior exclusions in a fit-local copy, leaving caller settings unchanged
+(the fitted artifact may record the effective exclusion).
+Other PLP models are forwarded unchanged without this guarantee, and T- and
+X-learner fits are unaffected. A nonempty PLP Ridge `param$includeCovariateIds`
+selection must include `999`, or fitting fails rather than silently dropping
+treatment. The exemption cannot be opted out of. glmnet rescales submitted
+penalty factors internally, so effective baseline penalties need not match an
+all-penalized fit; the `lambda.1se` behavior above is unchanged. Treatment may
+still be estimated as zero, and the exemption does not address confounding or
+establish causal validity.
 
 ## Learners
 
@@ -118,7 +135,8 @@ Both learners return `rowId`, `mu0` (comparator risk), `mu1` (target risk), and
 `plce = mu0 - mu1` in the requested row order. Adapters normalize binary
 predictions as probabilities without applying a second inverse link to PLP output. Positive
 PLCE indicates lower outcome risk under target treatment. S-learners add the
-treatment covariate internally. Explicit `interactionCovariateIds` are retained
+treatment covariate internally and exempt it from regularization for supported
+backends (see Outcome Models). Explicit `interactionCovariateIds` are retained
 but currently trigger a warning and are ignored during fitting; omit the
 argument when no interactions are requested.
 

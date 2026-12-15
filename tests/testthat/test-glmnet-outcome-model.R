@@ -835,3 +835,248 @@ testthat::test_that(desc = "mixed T learners retain real glmnet and mocked PLP a
 		object = PatientLevelCausalEffect:::collectTable(fixture$data$covariates), expected = before
 	)
 })
+
+newGlmnetCallRecorder <- function() {
+	record <- new.env(parent = emptyenv())
+	record$explicit <- NULL
+	record$cv <- NULL
+	record$inner <- list()
+	record$explicitCount <- 0L
+	record$cvCount <- 0L
+	record$inCv <- FALSE
+	record
+}
+
+resetGlmnetCallRecorder <- function(record) {
+	record$explicit <- NULL
+	record$cv <- NULL
+	record$inner <- list()
+	record$explicitCount <- 0L
+	record$cvCount <- 0L
+	record$inCv <- FALSE
+	invisible(record)
+}
+
+installGlmnetCallRecorder <- function(record, envir) {
+	realGlmnet <- glmnet::glmnet
+	realCv <- glmnet::cv.glmnet
+	testthat::local_mocked_bindings(
+		glmnet = function(...) {
+			arguments <- list(...)
+			if (isTRUE(record$inCv)) {
+				record$inner[[length(record$inner) + 1L]] <- arguments
+			} else {
+				record$explicit <- arguments
+				record$explicitCount <- record$explicitCount + 1L
+			}
+			do.call(what = realGlmnet, args = arguments)
+		},
+		cv.glmnet = function(...) {
+			arguments <- list(...)
+			record$cv <- arguments
+			record$cvCount <- record$cvCount + 1L
+			record$inCv <- TRUE
+			on.exit(record$inCv <- FALSE, add = TRUE)
+			do.call(what = realCv, args = arguments)
+		},
+		.package = "glmnet",
+		.env = envir
+	)
+	invisible(record)
+}
+
+testthat::test_that(desc = "S-learner glmnet fits exempt only treatment from the penalty", code = {
+	record <- newGlmnetCallRecorder()
+	installGlmnetCallRecorder(record = record, envir = environment())
+	specifications <- list(
+		list(baselineIds = c(101, 102), shuffled = FALSE),
+		list(baselineIds = c(1001, 1002), shuffled = FALSE),
+		list(baselineIds = c(101, 1002), shuffled = TRUE)
+	)
+	for (specification in specifications) {
+		fixture <- makeGlmnetFixture(covariateIds = specification$baselineIds)
+		withr::defer(Andromeda::close(fixture$data))
+		if (specification$shuffled) {
+			reference <- PatientLevelCausalEffect:::collectTable(fixture$data$covariateRef)
+			fixture$data[["covariateRef"]] <- reference[
+				order(reference$covariateId, decreasing = TRUE), , drop = FALSE
+			]
+			covariates <- PatientLevelCausalEffect:::collectTable(fixture$data$covariates)
+			fixture$data[["covariates"]] <- covariates[
+				order(covariates$covariateId, decreasing = TRUE), , drop = FALSE
+			]
+		}
+		for (useCv in c(FALSE, TRUE)) {
+			resetGlmnetCallRecorder(record = record)
+			settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+				alpha = 0.5,
+				lambda = if (useCv) {
+					NULL
+				} else {
+					0.02
+				},
+				nfolds = 3L,
+				seed = 19L
+			)
+			learner <- PatientLevelCausalEffect::createPlceLearner(
+				plceSettings = PatientLevelCausalEffect::createSLearnerSettings(
+					outcomeId = 30L,
+					outcomeModelSettings = settings
+				)
+			)
+			path <- glmnetTestDirectory()
+			learner$fit(data = fixture$data, outputDirectory = path)
+			arguments <- if (useCv) {
+				record$cv
+			} else {
+				record$explicit
+			}
+			schemaIds <- as.numeric(colnames(arguments$x))
+			expectedFactor <- rep.int(x = 1, times = length(schemaIds))
+			expectedFactor[match(x = 999, table = schemaIds)] <- 0
+			testthat::expect_identical(
+				object = record$explicitCount, expected = if (useCv) 0L else 1L
+			)
+			testthat::expect_identical(object = record$cvCount, expected = if (useCv) 1L else 0L)
+			testthat::expect_s4_class(object = arguments$x, class = "dgCMatrix")
+			testthat::expect_setequal(
+				object = schemaIds, expected = c(specification$baselineIds, 999)
+			)
+			testthat::expect_identical(object = arguments$penalty.factor, expected = expectedFactor)
+			testthat::expect_identical(
+				object = arguments$penalty.factor[schemaIds == 999], expected = 0
+			)
+			testthat::expect_true(all(arguments$penalty.factor[schemaIds != 999] == 1))
+			testthat::expect_identical(object = arguments$family, expected = "binomial")
+			testthat::expect_identical(object = arguments$alpha, expected = 0.5)
+			testthat::expect_true(object = arguments$standardize)
+			if (useCv) {
+				testthat::expect_identical(object = arguments$nfolds, expected = 3L)
+				testthat::expect_identical(object = arguments$type.measure, expected = "deviance")
+				testthat::expect_identical(
+					object = arguments$foldid,
+					expected = PatientLevelCausalEffect:::createGlmnetFolds(
+						y = arguments$y, settings = settings
+					)
+				)
+				testthat::expect_true(object = length(record$inner) > 0L)
+				testthat::expect_true(object = all(vapply(
+					X = record$inner,
+					FUN = function(innerArguments) {
+						identical(innerArguments$penalty.factor, expectedFactor)
+					},
+					FUN.VALUE = logical(1L)
+				)))
+			} else {
+				testthat::expect_identical(object = arguments$lambda, expected = 0.02)
+				testthat::expect_length(object = record$inner, n = 0L)
+			}
+			artifact <- readRDS(file = file.path(path, "model.rds"))
+			testthat::expect_identical(
+				object = artifact$featureSchema$covariateIds,
+				expected = sort(c(specification$baselineIds, 999))
+			)
+			testthat::expect_identical(
+				object = artifact$selectedLambda,
+				expected = if (useCv) {
+					learner$getModel()$lambda.1se
+				} else {
+					0.02
+				}
+			)
+			testthat::expect_s3_class(
+				object = learner$getModel(),
+				class = if (useCv) {
+					"cv.glmnet"
+				} else {
+					"glmnet"
+				}
+			)
+			predictions <- learner$predict(
+				data = fixture$data, population = data.frame(rowId = c(1, 2, 3))
+			)
+			testthat::expect_true(object = all(is.finite(predictions$mu0)))
+			testthat::expect_true(object = all(predictions$mu0 >= 0 & predictions$mu0 <= 1))
+			testthat::expect_true(object = all(predictions$mu1 >= 0 & predictions$mu1 <= 1))
+			testthat::expect_identical(
+				object = predictions$plce, expected = predictions$mu0 - predictions$mu1
+			)
+		}
+	}
+})
+
+testthat::test_that(desc = "direct glmnet adapters keep baseline ID 999 penalized by default", code = {
+	record <- newGlmnetCallRecorder()
+	installGlmnetCallRecorder(record = record, envir = environment())
+	fixture <- makeGlmnetFixture(covariateIds = c(101, 999))
+	withr::defer(Andromeda::close(fixture$data))
+	for (useCv in c(FALSE, TRUE)) {
+		resetGlmnetCallRecorder(record = record)
+		settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+			lambda = if (useCv) {
+				NULL
+			} else {
+				0.02
+			},
+			nfolds = 3L
+		)
+		model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+			outcomeModelSettings = settings,
+			treatmentCovariateId = NULL
+		)
+		model$fit(
+			data = fixture$data, population = fixture$population,
+			outputDirectory = glmnetTestDirectory()
+		)
+		arguments <- if (useCv) {
+			record$cv
+		} else {
+			record$explicit
+		}
+		testthat::expect_null(object = arguments$penalty.factor)
+		if (useCv) {
+			testthat::expect_true(object = length(record$inner) > 0L)
+			testthat::expect_true(object = all(vapply(
+				X = record$inner,
+				FUN = function(innerArguments) is.null(innerArguments$penalty.factor),
+				FUN.VALUE = logical(1L)
+			)))
+		}
+		testthat::expect_true(object = model$isFitted())
+	}
+})
+
+testthat::test_that(desc = "requested glmnet treatment feature must exist in the fit schema", code = {
+	record <- newGlmnetCallRecorder()
+	installGlmnetCallRecorder(record = record, envir = environment())
+	fixture <- makeGlmnetFixture(covariateIds = c(101, 102))
+	withr::defer(Andromeda::close(fixture$data))
+	for (useCv in c(FALSE, TRUE)) {
+		resetGlmnetCallRecorder(record = record)
+		settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+			lambda = if (useCv) {
+				NULL
+			} else {
+				0.02
+			},
+			nfolds = 3L
+		)
+		model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+			outcomeModelSettings = settings,
+			treatmentCovariateId = 999
+		)
+		path <- glmnetTestDirectory()
+		testthat::expect_error(
+			object = model$fit(
+				data = fixture$data, population = fixture$population,
+				outputDirectory = path
+			),
+			regexp = "treatmentCovariateId must identify exactly one fitted feature"
+		)
+		testthat::expect_false(object = model$isFitted())
+		testthat::expect_false(object = dir.exists(path))
+		testthat::expect_identical(object = record$explicitCount, expected = 0L)
+		testthat::expect_identical(object = record$cvCount, expected = 0L)
+		testthat::expect_length(object = record$inner, n = 0L)
+	}
+})

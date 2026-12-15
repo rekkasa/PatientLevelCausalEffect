@@ -1085,3 +1085,419 @@ testthat::test_that(
 		)
 	}
 )
+
+makeRidgeModelSettings <- function(seed = 1L) {
+	settings <- PatientLevelPrediction::setRidgeRegression()
+	settings$settings$seed <- as.integer(seed)
+	settings
+}
+
+makePlpRidgeIntegrationData <- function(rowCount = 240L) {
+	rowIds <- as.numeric(seq_len(rowCount))
+	treatment <- rep(x = c(0L, 1L), length.out = rowCount)
+	x1 <- rep(x = c(-1.5, -0.5, 0.5, 1.5), length.out = rowCount)
+	x2 <- rep(x = c(0.8, -0.8, 0.3, -0.3), length.out = rowCount)
+	uniform <- (rowIds * 0.6180339887498949) %% 1
+	labels <- as.integer(uniform < stats::plogis(0.6 * x1 + 0.8 * treatment))
+	covariateData <- FeatureExtraction::createEmptyCovariateData(
+		cohortIds = 1L, aggregated = FALSE, temporal = FALSE
+	)
+	covariateData[["covariates"]] <- data.frame(
+		rowId = rep(x = rowIds, times = 2L),
+		covariateId = rep(x = c(101, 102), each = rowCount),
+		covariateValue = c(x1, x2)
+	)
+	covariateData[["covariateRef"]] <- data.frame(
+		covariateId = c(101, 102),
+		covariateName = c("Feature 101", "Feature 102"),
+		analysisId = c(1, 1),
+		conceptId = c(0, 0),
+		stringsAsFactors = FALSE
+	)
+	covariateData[["analysisRef"]] <- data.frame(
+		analysisId = 1, analysisName = "Baseline", domainId = "Measurement",
+		startDay = -30, endDay = -1, isBinary = "N", missingMeansZero = "Y",
+		stringsAsFactors = FALSE
+	)
+	population <- data.frame(
+		rowId = rowIds,
+		subjectId = rowIds + 1000,
+		treatment = treatment,
+		cohortDefinitionId = ifelse(test = treatment == 1L, yes = 10, no = 20),
+		indexDate = as.Date(rep(x = "2020-01-01", times = rowCount)),
+		cohortEndDate = as.Date(rep(x = "2020-02-01", times = rowCount)),
+		observationPeriodStartDate = as.Date(rep(x = "2019-01-01", times = rowCount)),
+		observationPeriodEndDate = as.Date(rep(x = "2020-03-01", times = rowCount)),
+		followUpEndDate = as.Date(rep(x = "2020-02-01", times = rowCount))
+	)
+	outcomes <- data.frame(
+		rowId = rowIds[labels == 1L],
+		outcomeId = 30,
+		outcomeDate = as.Date("2020-01-06"),
+		daysToEvent = 5L
+	)
+	PatientLevelCausalEffect:::newPlceData(
+		covariateData = covariateData,
+		population = population,
+		outcomes = outcomes,
+		studySettings = createPlceStudySettings(
+			targetId = 10L, comparatorId = 20L, outcomeIds = 30L, riskWindowEnd = 14L
+		)
+	)
+}
+
+testthat::test_that(
+	desc = "preparePlpTreatmentSettings appends treatment to a fit-local Ridge copy",
+	code = {
+		exclusions <- list(
+			c(0), c(2, 5), c("0", "2"), NULL, numeric(0), character(0), 0L
+		)
+		for (exclude in exclusions) {
+			settings <- makeRidgeModelSettings()
+			settings$param$priorParams$exclude <- exclude
+			original <- unserialize(serialize(settings, connection = NULL))
+			prepared <- PatientLevelCausalEffect:::preparePlpTreatmentSettings(
+				modelSettings = settings,
+				treatmentCovariateId = 999
+			)
+			expectedExclude <- if (is.character(exclude)) {
+				c(exclude, "999")
+			} else {
+				c(if (is.null(exclude)) numeric() else as.numeric(exclude), 999)
+			}
+			testthat::expect_identical(
+				object = prepared$param$priorParams$exclude,
+				expected = expectedExclude
+			)
+			testthat::expect_identical(
+				object = anyDuplicated(prepared$param$priorParams$exclude),
+				expected = 0L
+			)
+			testthat::expect_identical(object = class(prepared), expected = class(settings))
+			testthat::expect_identical(
+				object = attributes(prepared), expected = attributes(settings)
+			)
+			testthat::expect_identical(object = settings, expected = original)
+		}
+		for (exclude in list(c(0, 999), c("0", "999"))) {
+			settings <- makeRidgeModelSettings()
+			settings$param$priorParams$exclude <- exclude
+			original <- unserialize(serialize(settings, connection = NULL))
+			testthat::expect_identical(
+				object = PatientLevelCausalEffect:::preparePlpTreatmentSettings(
+					modelSettings = settings,
+					treatmentCovariateId = 999
+				),
+				expected = original
+			)
+		}
+		settings <- makeRidgeModelSettings()
+		settings$param$priorParams$exclude <- list("invalid")
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::preparePlpTreatmentSettings(
+				modelSettings = settings,
+				treatmentCovariateId = NULL
+			),
+			expected = settings
+		)
+		lassoSettings <- PatientLevelPrediction::setLassoLogisticRegression()
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::preparePlpTreatmentSettings(
+				modelSettings = lassoSettings,
+				treatmentCovariateId = 999
+			),
+			expected = lassoSettings
+		)
+		opaqueSettings <- structure(.Data = list(), class = "modelSettings")
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::preparePlpTreatmentSettings(
+				modelSettings = opaqueSettings,
+				treatmentCovariateId = 999
+			),
+			expected = opaqueSettings
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "preparePlpTreatmentSettings rejects malformed Ridge settings and selections",
+	code = {
+		malformedSettings <- list(
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$fitFunction <- "fitClassifier"
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param$priorParams$priorType <- "laplace"
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param <- list()
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param$priorParams <- "invalid"
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param$priorParams$exclude <- list(0)
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param$priorParams$exclude <- NA_real_
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param$priorParams$exclude <- c(0, NA_real_)
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param$priorParams$exclude <- factor(0)
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param$priorParams$exclude <- matrix(0)
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param$priorParams$exclude <- TRUE
+				settings
+			}),
+			local({
+				settings <- makeRidgeModelSettings()
+				settings$param$priorParams$exclude <- data.frame(0)
+				settings
+			})
+		)
+		for (settings in malformedSettings) {
+			testthat::expect_error(
+				object = PatientLevelCausalEffect:::preparePlpTreatmentSettings(
+					modelSettings = settings,
+					treatmentCovariateId = 999
+				),
+				regexp = "Unsupported PLP Ridge settings for treatment exemption"
+			)
+		}
+		validIncludes <- list(c(999, 101), "999", numeric(0), character(0), NULL)
+		for (includeCovariateIds in validIncludes) {
+			settings <- makeRidgeModelSettings()
+			settings$param$includeCovariateIds <- includeCovariateIds
+			prepared <- PatientLevelCausalEffect:::preparePlpTreatmentSettings(
+				modelSettings = settings,
+				treatmentCovariateId = 999
+			)
+			testthat::expect_identical(
+				object = prepared$param$includeCovariateIds,
+				expected = includeCovariateIds
+			)
+			testthat::expect_identical(
+				object = prepared$param$priorParams$exclude,
+				expected = c(0, 999)
+			)
+		}
+		invalidIncludes <- list(
+			c(101, 102), "101", list(999), matrix(999), NA_real_,
+			factor("999"), TRUE
+		)
+		for (includeCovariateIds in invalidIncludes) {
+			settings <- makeRidgeModelSettings()
+			settings$param$includeCovariateIds <- includeCovariateIds
+			testthat::expect_error(
+				object = PatientLevelCausalEffect:::preparePlpTreatmentSettings(
+					modelSettings = settings,
+					treatmentCovariateId = 999
+				),
+				regexp = "PLP Ridge includeCovariateIds must include the treatment covariate"
+			)
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "PlpOutcomeModel forwards fit-local Ridge treatment exclusions",
+	code = {
+		plceData <- makeOutcomeModelData(covariateIds = c(101, 999))
+		withr::defer(expr = Andromeda::close(plceData))
+		population <- makeOutcomeModelPopulation()
+		ridgeSettings <- makeRidgeModelSettings()
+		originalRidge <- unserialize(serialize(ridgeSettings, connection = NULL))
+		receivedModelSettings <- NULL
+		fittedModel <- structure(list(), class = "plpModel")
+		testthat::local_mocked_bindings(
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeMockTrainData(
+					plpData = plpData,
+					population = population
+				))
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				receivedModelSettings <<- modelSettings
+				fittedModel
+			},
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
+			.package = "PatientLevelPrediction"
+		)
+		outputDirectory <- tempfile(pattern = "plp-ridge-exemption-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+
+		defaultModel <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = ridgeSettings
+			)
+		)
+		defaultModel$fit(
+			data = plceData, population = population, outputDirectory = outputDirectory
+		)
+		testthat::expect_identical(
+			object = receivedModelSettings$param$priorParams$exclude,
+			expected = 0
+		)
+
+		secondDirectory <- tempfile(pattern = "plp-ridge-exemption-")
+		withr::defer(expr = unlink(secondDirectory, recursive = TRUE))
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = ridgeSettings
+			),
+			treatmentCovariateId = 999
+		)
+		model$fit(
+			data = plceData, population = population, outputDirectory = secondDirectory
+		)
+		expectedSettings <- originalRidge
+		expectedSettings$param$priorParams$exclude <- c(0, 999)
+		testthat::expect_identical(
+			object = receivedModelSettings, expected = expectedSettings
+		)
+		testthat::expect_identical(
+			object = model$getSettings()$modelSettings, expected = originalRidge
+		)
+		testthat::expect_identical(
+			object = ridgeSettings, expected = originalRidge
+		)
+
+		for (settings in list(
+			PatientLevelPrediction::setLassoLogisticRegression(),
+			makeOutcomeModelSettings()
+		)) {
+			receivedModelSettings <- NULL
+			thirdDirectory <- tempfile(pattern = "plp-nonridge-")
+			withr::defer(expr = unlink(thirdDirectory, recursive = TRUE))
+			nonRidgeModel <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
+				outcomeModelSettings = createPlpOutcomeModelSettings(
+					modelSettings = settings
+				),
+				treatmentCovariateId = 999
+			)
+			nonRidgeModel$fit(
+				data = plceData,
+				population = population,
+				outputDirectory = thirdDirectory
+			)
+			testthat::expect_identical(
+				object = receivedModelSettings, expected = settings
+			)
+		}
+
+		missingFixture <- makeOutcomeModelData(covariateIds = c(101, 102))
+		withr::defer(expr = Andromeda::close(missingFixture))
+		called <- FALSE
+		testthat::local_mocked_bindings(
+			fitPlp = function(...) {
+				called <<- TRUE
+				fittedModel
+			},
+			.package = "PatientLevelPrediction"
+		)
+		missingModel <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = ridgeSettings
+			),
+			treatmentCovariateId = 999
+		)
+		fourthDirectory <- tempfile(pattern = "plp-missing-treatment-")
+		withr::defer(expr = unlink(fourthDirectory, recursive = TRUE))
+		testthat::expect_error(
+			object = missingModel$fit(
+				data = missingFixture,
+				population = population,
+				outputDirectory = fourthDirectory
+			),
+			regexp = "treatmentCovariateId must identify exactly one fitted feature"
+		)
+		testthat::expect_false(object = called)
+		testthat::expect_false(object = missingModel$isFitted())
+	}
+)
+
+testthat::test_that(
+	desc = "PlpOutcomeModel real Ridge fit records the treatment exclusion",
+	code = {
+		plceData <- makePlpRidgeIntegrationData()
+		withr::defer(expr = Andromeda::close(plceData))
+		preparedData <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = plceData)
+		withr::defer(expr = Andromeda::close(preparedData))
+		population <- PatientLevelCausalEffect:::deriveTrainingPopulation(
+			data = preparedData,
+			outcomeId = 30L
+		)
+		ridgeSettings <- makeRidgeModelSettings(seed = 1L)
+		originalRidge <- unserialize(serialize(ridgeSettings, connection = NULL))
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = ridgeSettings
+			),
+			treatmentCovariateId = 999
+		)
+		outputDirectory <- tempfile(pattern = "plp-ridge-integration-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		fittedModel <- model$fit(
+			data = preparedData,
+			population = population,
+			outputDirectory = outputDirectory
+		)
+		testthat::expect_s3_class(object = fittedModel, class = "plpModel")
+		testthat::expect_true(object = model$isFitted())
+		testthat::expect_identical(
+			object = as.numeric(
+				fittedModel$modelDesign$modelSettings$param$priorParams$exclude
+			),
+			expected = c(0, 999)
+		)
+		testthat::expect_true(object = "999" %in%
+			as.character(fittedModel$model$coefficients$covariateIds))
+		testthat::expect_identical(
+			object = model$getSettings()$modelSettings,
+			expected = originalRidge
+		)
+		savedDesign <- ParallelLogger::loadSettingsFromJson(
+			fileName = file.path(outputDirectory, "model", "modelDesign.json")
+		)
+		testthat::expect_identical(
+			object = as.numeric(savedDesign$modelSettings$param$priorParams$exclude),
+			expected = c(0, 999)
+		)
+		predictions <- model$predict(
+			data = preparedData,
+			population = data.frame(rowId = c(1, 2, 3, 4))
+		)
+		testthat::expect_true(object = all(is.finite(predictions)))
+		testthat::expect_true(object = all(predictions >= 0 & predictions <= 1))
+	}
+)

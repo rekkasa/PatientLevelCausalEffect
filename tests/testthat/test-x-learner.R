@@ -87,6 +87,7 @@ makeXLearnerTestState <- function(failureStage = NULL, logFails = FALSE) {
 	state$failureStage <- failureStage
 	state$logFails <- logFails
 	state$factoryCalls <- list()
+	state$factoryTreatmentIds <- list()
 	state$outcomeCalls <- list()
 	state$weightsCalls <- list()
 	state$pseudoCalls <- list()
@@ -108,6 +109,7 @@ makeXLearnerTestState <- function(failureStage = NULL, logFails = FALSE) {
 resetXLearnerTestState <- function(state, failureStage = NULL) {
 	state$failureStage <- failureStage
 	state$factoryCalls <- list()
+	state$factoryTreatmentIds <- list()
 	state$outcomeCalls <- list()
 	state$weightsCalls <- list()
 	state$pseudoCalls <- list()
@@ -185,11 +187,14 @@ makeXLearnerTestAdapter <- function(component, state) {
 
 mockXLearnerDependencies <- function(state) {
 	testthat::local_mocked_bindings(
-		createOutcomeModel = function(outcomeModelSettings) {
+		createOutcomeModel = function(outcomeModelSettings, treatmentCovariateId = NULL) {
 			component <- c("targetOutcome", "comparatorOutcome")[[
 				length(state$factoryCalls) + 1L
 			]]
 			state$factoryCalls[[length(state$factoryCalls) + 1L]] <<- outcomeModelSettings
+			state$factoryTreatmentIds[[length(state$factoryTreatmentIds) + 1L]] <<- list(
+				treatmentCovariateId = treatmentCovariateId
+			)
 			makeXLearnerTestAdapter(component = component, state = state)
 		},
 		fitWeightsModel = function(data, settings, population, outputDirectory) {
@@ -352,6 +357,12 @@ testthat::test_that(
 				settings$comparatorOutcomeModelSettings
 			)
 		)
+		testthat::expect_length(object = state$factoryTreatmentIds, n = 2L)
+		testthat::expect_true(object = all(vapply(
+			X = state$factoryTreatmentIds,
+			FUN = function(call) is.null(call$treatmentCovariateId),
+			FUN.VALUE = logical(1L)
+		)))
 		testthat::expect_identical(
 			object = state$outcomeCalls[[1L]]$population$rowId,
 			expected = c(5, 1, 6, 2)

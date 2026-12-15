@@ -1350,3 +1350,52 @@ testthat::test_that(
 		testthat::expect_identical(object = targetCallCount, expected = 0L)
 	}
 )
+
+testthat::test_that(
+	desc = "TLearner outcome adapters receive no treatment exemption",
+	code = {
+		plceData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
+		settings <- createTLearnerSettings(
+			outcomeId = 30L,
+			targetOutcomeModelSettings = makeTLearnerModelSettings(identifier = "target"),
+			comparatorOutcomeModelSettings = makeTLearnerModelSettings(
+				identifier = "comparator"
+			)
+		)
+		calls <- list()
+		testthat::local_mocked_bindings(
+			createOutcomeModel = function(outcomeModelSettings, treatmentCovariateId = NULL) {
+				calls[[length(calls) + 1L]] <<- list(
+					outcomeModelSettings = outcomeModelSettings,
+					treatmentCovariateId = treatmentCovariateId
+				)
+				list(
+					fit = function(data, population, outputDirectory) {
+						structure(list(), class = "mockOutcomeModel")
+					}
+				)
+			},
+			.package = "PatientLevelCausalEffect"
+		)
+		learner <- createPlceLearner(plceSettings = settings)
+		outputDirectory <- tempfile(pattern = "t-learner-dispatch-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		learner$fit(data = plceData, outputDirectory = outputDirectory)
+
+		testthat::expect_true(object = learner$isFitted())
+		testthat::expect_length(object = calls, n = 2L)
+		testthat::expect_identical(
+			object = lapply(calls, `[[`, "outcomeModelSettings"),
+			expected = list(
+				settings$targetOutcomeModelSettings,
+				settings$comparatorOutcomeModelSettings
+			)
+		)
+		testthat::expect_true(object = all(vapply(
+			X = calls,
+			FUN = function(call) is.null(call$treatmentCovariateId),
+			FUN.VALUE = logical(1L)
+		)))
+	}
+)

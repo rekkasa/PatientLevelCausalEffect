@@ -26,13 +26,14 @@ selecting treatment arms. Continuous responses are explicitly keyed by rowId.
   Create an unfitted adapter with validated settings.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{GlmnetOutcomeModel$new(outcomeModelSettings)}
+    \preformatted{GlmnetOutcomeModel$new(outcomeModelSettings, treatmentCovariateId = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{outcomeModelSettings}}{A \code{GlmnetOutcomeModelSettings} specification.}
+      \item{\code{treatmentCovariateId}}{Optional numeric feature ID to leave unpenalized.}
     }
     \if{html}{\out{</div>}}
   }

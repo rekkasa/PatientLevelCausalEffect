@@ -58,7 +58,8 @@ SLearner <- R6::R6Class(
 					)
 					preparedData <- addTreatmentAsCovariate(data = data)
 					outcomeModel <- createOutcomeModel(
-						outcomeModelSettings = settings$outcomeModelSettings
+						outcomeModelSettings = settings$outcomeModelSettings,
+						treatmentCovariateId = 999
 					)
 					fittedModel <- outcomeModel$fit(
 						data = preparedData,

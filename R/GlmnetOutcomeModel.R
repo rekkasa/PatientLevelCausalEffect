@@ -5,6 +5,7 @@
 #' @keywords internal
 #' @importFrom glmnet glmnet cv.glmnet
 #' @param outcomeModelSettings A `GlmnetOutcomeModelSettings` specification.
+#' @param treatmentCovariateId Optional numeric feature ID to leave unpenalized.
 #' @param data Open learner-prepared `PlceData`.
 #' @param population Ordered data frame containing unique rowId values. Binary
 #'   fitting additionally requires the derived training-population columns.
@@ -17,16 +18,20 @@ GlmnetOutcomeModel <- R6::R6Class(
 		glmnetModel = NULL,
 		featureSchema = NULL,
 		fittedFeatures = NULL,
-		selectedLambda = NULL
+		selectedLambda = NULL,
+		treatmentCovariateId = NULL
 	),
 	public = list(
 		#' @description Create an unfitted adapter with validated settings.
-		initialize = function(outcomeModelSettings) {
+		initialize = function(outcomeModelSettings, treatmentCovariateId = NULL) {
 			validateOutcomeModelSettings(settings = outcomeModelSettings)
 			if (!inherits(x = outcomeModelSettings, what = "GlmnetOutcomeModelSettings")) {
 				rlang::abort("outcomeModelSettings must inherit from GlmnetOutcomeModelSettings.")
 			}
 			private$settings <- outcomeModelSettings
+			private$treatmentCovariateId <- validateTreatmentCovariateId(
+				treatmentCovariateId = treatmentCovariateId
+			)
 		},
 		#' @description Fit and save a model, returning the raw glmnet fit.
 		fit = function(data, population, outputDirectory, response = NULL) {
@@ -69,23 +74,38 @@ GlmnetOutcomeModel <- R6::R6Class(
 					)
 					featureSchema <- fittedFeatures$schema
 					colnames(x) <- as.character(featureSchema$covariateIds)
+					penaltyFactor <- createGlmnetPenaltyFactor(
+						covariateMap = sparseData$covariateMap,
+						columnCount = ncol(x),
+						treatmentCovariateId = private$treatmentCovariateId
+					)
 					selectedLambda <- settings$lambda
 					foldid <- NULL
 					if (is.null(selectedLambda)) {
 						foldid <- createGlmnetFolds(y = y, settings = settings)
 					}
 					validateOutcomeModelOutputDirectory(outputDirectory = outputDirectory)
+					glmnetArguments <- list(
+						x = x, y = y, family = family, alpha = settings$alpha,
+						standardize = TRUE
+					)
+					if (!is.null(penaltyFactor)) {
+						glmnetArguments$penalty.factor <- penaltyFactor
+					}
 					if (is.null(selectedLambda)) {
-						fittedModel <- glmnet::cv.glmnet(
-							x = x, y = y, family = family, alpha = settings$alpha,
-							foldid = foldid, nfolds = settings$nfolds,
-							type.measure = "deviance", standardize = TRUE
+						glmnetArguments$foldid <- foldid
+						glmnetArguments$nfolds <- settings$nfolds
+						glmnetArguments$type.measure <- "deviance"
+						fittedModel <- do.call(
+							what = glmnet::cv.glmnet,
+							args = glmnetArguments
 						)
 						selectedLambda <- fittedModel$lambda.1se
 					} else {
-						fittedModel <- glmnet::glmnet(
-							x = x, y = y, family = family, alpha = settings$alpha,
-							lambda = selectedLambda, standardize = TRUE
+						glmnetArguments$lambda <- selectedLambda
+						fittedModel <- do.call(
+							what = glmnet::glmnet,
+							args = glmnetArguments
 						)
 					}
 					if (!inherits(x = fittedModel, what = c("glmnet", "cv.glmnet")) ||
@@ -195,6 +215,29 @@ GlmnetOutcomeModel <- R6::R6Class(
 		}
 	)
 )
+
+createGlmnetPenaltyFactor <- function(covariateMap, columnCount, treatmentCovariateId) {
+	if (is.null(treatmentCovariateId)) {
+		return(NULL)
+	}
+	matches <- which(covariateMap$covariateId == treatmentCovariateId)
+	columnId <- if (length(matches) == 1L) {
+		covariateMap$columnId[matches]
+	} else {
+		NA_real_
+	}
+	valid <- length(matches) == 1L &&
+		is.numeric(columnId) && is.null(dim(columnId)) &&
+		length(columnId) == 1L && !is.na(columnId) &&
+		is.finite(columnId) && columnId == floor(columnId) &&
+		columnId >= 1L && columnId <= columnCount
+	if (!valid) {
+		rlang::abort("treatmentCovariateId must identify exactly one fitted feature.")
+	}
+	penaltyFactor <- rep.int(x = 1, times = columnCount)
+	penaltyFactor[columnId] <- 0
+	penaltyFactor
+}
 
 createGlmnetFolds <- function(y, settings) {
 	groups <- if (identical(settings$outcomeType, "binary")) {

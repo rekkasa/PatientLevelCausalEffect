@@ -74,6 +74,75 @@ getPlpPopulationRowCount <- function(population) {
 	nrow(population)
 }
 
+isPlpIdVector <- function(value) {
+	is.atomic(value) && !is.object(value) && is.null(dim(value)) &&
+		(is.numeric(value) || is.character(value)) && !anyNA(value)
+}
+
+validatePlpRidgeSelection <- function(includeCovariateIds, treatmentCovariateId) {
+	if (is.null(includeCovariateIds)) {
+		return(invisible(NULL))
+	}
+	valid <- is.atomic(includeCovariateIds) && !is.object(includeCovariateIds) &&
+		is.null(dim(includeCovariateIds)) && !anyNA(includeCovariateIds)
+	if (valid && length(includeCovariateIds) > 0L) {
+		valid <- isPlpIdVector(value = includeCovariateIds) &&
+			as.character(treatmentCovariateId) %in%
+				as.character(includeCovariateIds)
+	}
+	if (!valid) {
+		rlang::abort(
+			"PLP Ridge includeCovariateIds must include the treatment covariate."
+		)
+	}
+	invisible(NULL)
+}
+
+#' Prepare fit-local PLP Ridge settings that exempt treatment from shrinkage
+#'
+#' @param modelSettings A PatientLevelPrediction `modelSettings` list.
+#' @param treatmentCovariateId Optional validated numeric treatment feature ID.
+#' @returns The original settings, or a copy with treatment added to
+#'   `param$priorParams$exclude` for recognized Ridge logistic models.
+#' @keywords internal
+#' @noRd
+preparePlpTreatmentSettings <- function(modelSettings, treatmentCovariateId) {
+	if (is.null(treatmentCovariateId) || !is.list(modelSettings) ||
+		!is.list(modelSettings$settings) ||
+		!identical(modelSettings$settings$modelName, "ridgeLogisticRegression")) {
+		return(modelSettings)
+	}
+	validRidgeShape <- is.list(modelSettings$param) &&
+		is.list(modelSettings$param$priorParams) &&
+		identical(modelSettings$fitFunction, "fitCyclopsModel") &&
+		identical(modelSettings$param$priorParams$priorType, "normal")
+	exclude <- if (validRidgeShape) {
+		modelSettings$param$priorParams$exclude
+	} else {
+		NULL
+	}
+	if (!validRidgeShape || (!is.null(exclude) && !isPlpIdVector(value = exclude))) {
+		rlang::abort("Unsupported PLP Ridge settings for treatment exemption.")
+	}
+	validatePlpRidgeSelection(
+		includeCovariateIds = modelSettings$param$includeCovariateIds,
+		treatmentCovariateId = treatmentCovariateId
+	)
+	if (!is.null(exclude) &&
+		as.character(treatmentCovariateId) %in% as.character(exclude)) {
+		return(modelSettings)
+	}
+	modelSettings$param$priorParams$exclude <- if (is.character(exclude)) {
+		c(exclude, as.character(treatmentCovariateId))
+	} else {
+		c(
+			if (is.null(exclude)) numeric() else exclude,
+			as.numeric(treatmentCovariateId)
+		)
+	}
+	modelSettings
+}
+
 PlpOutcomeModel <- R6::R6Class(
 	classname = "PlpOutcomeModel",
 	private = list(
@@ -82,10 +151,11 @@ PlpOutcomeModel <- R6::R6Class(
 		featureSchema = NULL,
 		fittedFeatures = NULL,
 		riskWindowStart = NULL,
-		riskWindowEnd = NULL
+		riskWindowEnd = NULL,
+		treatmentCovariateId = NULL
 	),
 	public = list(
-		initialize = function(outcomeModelSettings) {
+		initialize = function(outcomeModelSettings, treatmentCovariateId = NULL) {
 			validateOutcomeModelSettings(
 				settings = outcomeModelSettings,
 				argumentName = "outcomeModelSettings"
@@ -95,6 +165,9 @@ PlpOutcomeModel <- R6::R6Class(
 				rlang::abort("outcomeModelSettings must be a PlpOutcomeModelSettings spec with backend plp.")
 			}
 			private$settings <- outcomeModelSettings
+			private$treatmentCovariateId <- validateTreatmentCovariateId(
+				treatmentCovariateId = treatmentCovariateId
+			)
 		},
 		fit = function(data, population, outputDirectory) {
 			logOutcomeModelEvent(
@@ -125,6 +198,14 @@ PlpOutcomeModel <- R6::R6Class(
 						analysisRef = data$analysisRef
 					)
 					featureSchema <- fittedFeatures$schema
+					validateTreatmentCovariateFeature(
+						featureSchema = featureSchema,
+						treatmentCovariateId = private$treatmentCovariateId
+					)
+					modelSettings <- preparePlpTreatmentSettings(
+						modelSettings = private$settings$modelSettings,
+						treatmentCovariateId = private$treatmentCovariateId
+					)
 					riskWindowStart <- data@studySettings$riskWindowStart
 					riskWindowEnd <- data@studySettings$riskWindowEnd
 					plpData <- createPlpData(data = data)
@@ -157,7 +238,7 @@ PlpOutcomeModel <- R6::R6Class(
 					}
 					fittedModel <- PatientLevelPrediction::fitPlp(
 						trainData = trainData,
-						modelSettings = private$settings$modelSettings,
+						modelSettings = modelSettings,
 						hyperparameterSettings = hyperParameterSettings,
 						analysisId = 1L,
 						analysisPath = outputDirectory

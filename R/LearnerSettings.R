@@ -178,6 +178,28 @@ createRandomForestMetaModelSettings <- function(
 #' @param interactionCovariateIds Optional explicit covariate identifiers.
 #' @returns A classed `SLearnerSettings` list.
 #' @details Outcome model adapters return probabilities before PLCE is calculated.
+#'   For native glmnet fits, the S-learner treatment covariate with ID `999` is
+#'   exempt from regularization in both explicit-lambda and cross-validated
+#'   fits: a column-aligned `penalty.factor` of zero is passed to `glmnet()` or
+#'   `cv.glmnet()`, while baseline features retain factor one. Recognized
+#'   PatientLevelPrediction Ridge logistic models produced by
+#'   `setRidgeRegression()` add `999` to the Cyclops prior exclusions in a
+#'   fit-local copy of `modelSettings`; the caller's settings and the adapter's
+#'   `getSettings()` value are unchanged, although the fitted PLP artifact may
+#'   record the effective exclusion. Other PatientLevelPrediction models
+#'   are forwarded unchanged and receive no exemption guarantee, and T- and
+#'   X-learner fits are unchanged.
+#'
+#'   When a recognized PLP Ridge model has a nonempty
+#'   `param$includeCovariateIds`, that selection must include `999`; otherwise
+#'   fitting fails rather than silently dropping treatment. The exemption is
+#'   mandatory for supported S-learner backends and cannot be enabled or
+#'   disabled per fit. Baseline features and any future treatment interactions
+#'   remain penalized. glmnet rescales submitted penalty factors to sum to the
+#'   number of variables internally, so effective baseline penalties need not
+#'   match an all-penalized fit; lambda selection is unchanged. The exemption
+#'   does not guarantee a nonzero treatment estimate and does not protect
+#'   against confounding or other sources of bias.
 #' @examples
 #' settings <- createSLearnerSettings(
 #' 	outcomeId = 30L,

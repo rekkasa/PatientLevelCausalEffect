@@ -478,3 +478,224 @@ testthat::test_that(
 		)
 	}
 )
+
+makeSLearnerGlmnetData <- function(rowCount = 120L) {
+	rowIds <- as.numeric(seq_len(rowCount))
+	treatment <- rep(x = c(0L, 1L), length.out = rowCount)
+	x1 <- rep(x = seq(from = -2, to = 2, length.out = 30L), length.out = rowCount)
+	x2 <- sin(rowIds * 0.7)
+	latent <- -0.2 + 1.2 * x1 + 0.6 * x2 + 1.8 * treatment
+	labels <- as.integer(latent > stats::median(latent))
+	covariateData <- FeatureExtraction::createEmptyCovariateData(
+		cohortIds = 1L,
+		aggregated = FALSE,
+		temporal = FALSE
+	)
+	covariateData$covariates <- data.frame(
+		rowId = rep(x = rowIds, times = 2L),
+		covariateId = rep(x = c(101, 102), each = rowCount),
+		covariateValue = c(x1, x2)
+	)
+	covariateData$covariateRef <- data.frame(
+		covariateId = c(101, 102),
+		covariateName = c("Feature 101", "Feature 102"),
+		analysisId = c(1, 1),
+		conceptId = c(0, 0),
+		stringsAsFactors = FALSE
+	)
+	covariateData$analysisRef <- data.frame(
+		analysisId = 1,
+		analysisName = "Baseline",
+		domainId = "Measurement",
+		startDay = -30,
+		endDay = -1,
+		isBinary = "N",
+		missingMeansZero = "Y",
+		stringsAsFactors = FALSE
+	)
+	population <- data.frame(
+		rowId = rowIds,
+		subjectId = rowIds + 1000,
+		treatment = treatment,
+		cohortDefinitionId = ifelse(test = treatment == 1L, yes = 10, no = 20),
+		indexDate = as.Date(rep(x = "2020-01-01", times = rowCount)),
+		cohortEndDate = as.Date(rep(x = "2020-02-01", times = rowCount)),
+		observationPeriodStartDate = as.Date(rep(x = "2019-01-01", times = rowCount)),
+		observationPeriodEndDate = as.Date(rep(x = "2020-03-01", times = rowCount)),
+		followUpEndDate = as.Date(rep(x = "2020-02-01", times = rowCount))
+	)
+	outcomes <- data.frame(
+		rowId = rowIds[labels == 1L],
+		outcomeId = 30,
+		outcomeDate = as.Date("2020-01-06"),
+		daysToEvent = 5L
+	)
+	PatientLevelCausalEffect:::newPlceData(
+		covariateData = covariateData,
+		population = population,
+		outcomes = outcomes,
+		studySettings = createPlceStudySettings(
+			targetId = 10L,
+			comparatorId = 20L,
+			outcomeIds = 30L,
+			riskWindowEnd = 14L
+		)
+	)
+}
+
+testthat::test_that(
+	desc = "glmnet S-learner retains a nonzero treatment effect and ordered PLCE",
+	code = {
+		plceData <- makeSLearnerGlmnetData()
+		withr::defer(expr = Andromeda::close(plceData))
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
+		originalReference <- PatientLevelCausalEffect:::collectTable(plceData$covariateRef)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(plceData@outcomes)
+		settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+			lambda = 0.01,
+			alpha = 1
+		)
+		learner <- createPlceLearner(plceSettings = createSLearnerSettings(
+			outcomeId = 30L,
+			outcomeModelSettings = settings
+		))
+		outputDirectory <- tempfile(pattern = "s-learner-glmnet-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		learner$fit(data = plceData, outputDirectory = outputDirectory)
+
+		fittedModel <- learner$getModel()
+		coefficients <- stats::coef(fittedModel, s = settings$lambda)
+		testthat::expect_true(object = "999" %in% rownames(coefficients))
+		testthat::expect_gt(object = abs(coefficients["999", 1]), 0)
+		population <- data.frame(rowId = c(5, 60, 119, 1))
+		result <- learner$predict(data = plceData, population = population)
+		testthat::expect_identical(object = result$rowId, expected = population$rowId)
+		testthat::expect_identical(object = result$plce, expected = result$mu0 - result$mu1)
+		testthat::expect_true(object = all(result$mu0 >= 0 & result$mu0 <= 1))
+		testthat::expect_true(object = all(result$mu1 >= 0 & result$mu1 <= 1))
+		testthat::expect_true(object = all(result$mu0 != result$mu1))
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData@population),
+			expected = originalPopulation
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
+			expected = originalCovariates
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariateRef),
+			expected = originalReference
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData@outcomes),
+			expected = originalOutcomes
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "SLearner supplies the treatment ID to every backend adapter",
+	code = {
+		plceData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
+		calls <- list()
+		testthat::local_mocked_bindings(
+			createOutcomeModel = function(outcomeModelSettings, treatmentCovariateId = NULL) {
+				calls[[length(calls) + 1L]] <<- list(
+					outcomeModelSettings = outcomeModelSettings,
+					treatmentCovariateId = treatmentCovariateId
+				)
+				list(
+					fit = function(data, population, outputDirectory) {
+						structure(list(), class = "mockOutcomeModel")
+					},
+					getSettings = function() outcomeModelSettings
+				)
+			},
+			.package = "PatientLevelCausalEffect"
+		)
+		outcomeModelSettings <- list(
+			PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.1),
+			makeSLearnerModelSettings()
+		)
+		for (settings in outcomeModelSettings) {
+			learner <- createPlceLearner(plceSettings = createSLearnerSettings(
+				outcomeId = 30L,
+				outcomeModelSettings = settings
+			))
+			outputDirectory <- tempfile(pattern = "s-learner-dispatch-")
+			withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+			learner$fit(data = plceData, outputDirectory = outputDirectory)
+			testthat::expect_true(object = learner$isFitted())
+		}
+		testthat::expect_length(object = calls, n = 2L)
+		testthat::expect_identical(
+			object = vapply(
+				X = calls,
+				FUN = function(call) call$treatmentCovariateId,
+				FUN.VALUE = numeric(1L)
+			),
+			expected = c(999, 999)
+		)
+		testthat::expect_identical(
+			object = lapply(calls, `[[`, "outcomeModelSettings"),
+			expected = outcomeModelSettings
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "SLearner applies the PLP Ridge treatment exemption without mutating settings",
+	code = {
+		plceData <- makeSLearnerData()
+		withr::defer(expr = Andromeda::close(plceData))
+		ridgeSettings <- PatientLevelPrediction::setRidgeRegression()
+		ridgeSettings$settings$seed <- 1L
+		originalRidge <- unserialize(serialize(ridgeSettings, connection = NULL))
+		outcomeModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = ridgeSettings
+		)
+		receivedModelSettings <- NULL
+		testthat::local_mocked_bindings(
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeSLearnerMockTrainData(
+					plpData = plpData,
+					population = population
+				))
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				receivedModelSettings <<- modelSettings
+				structure(list(), class = "plpModel")
+			},
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
+			.package = "PatientLevelPrediction"
+		)
+		learner <- createPlceLearner(plceSettings = createSLearnerSettings(
+			outcomeId = 30L,
+			outcomeModelSettings = outcomeModelSettings
+		))
+		outputDirectory <- tempfile(pattern = "s-learner-plp-ridge-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		learner$fit(data = plceData, outputDirectory = outputDirectory)
+
+		expectedSettings <- originalRidge
+		expectedSettings$param$priorParams$exclude <- c(0, 999)
+		testthat::expect_identical(
+			object = receivedModelSettings,
+			expected = expectedSettings
+		)
+		testthat::expect_identical(
+			object = learner$getSettings()$outcomeModelSettings,
+			expected = outcomeModelSettings
+		)
+		testthat::expect_identical(object = ridgeSettings, expected = originalRidge)
+		testthat::expect_true(object = learner$isFitted())
+	}
+)
