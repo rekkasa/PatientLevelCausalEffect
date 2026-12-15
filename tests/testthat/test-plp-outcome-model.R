@@ -25,7 +25,21 @@ makeOutcomeModelData <- function(covariateIds = c(101, 102)) {
 		covariateValue = rep(1, nrow(covariates))
 	)
 	covariateData[["covariateRef"]] <- data.frame(
-		covariateId = as.numeric(covariateIds)
+		covariateId = as.numeric(covariateIds),
+		covariateName = paste0("Covariate ", covariateIds),
+		analysisId = rep.int(1, times = length(covariateIds)),
+		conceptId = rep.int(0, times = length(covariateIds)),
+		stringsAsFactors = FALSE
+	)
+	covariateData[["analysisRef"]] <- data.frame(
+		analysisId = 1,
+		analysisName = "Analysis 1",
+		domainId = "Condition",
+		startDay = 0,
+		endDay = 0,
+		isBinary = "Y",
+		missingMeansZero = "Y",
+		stringsAsFactors = FALSE
 	)
 	population <- data.frame(
 		rowId = c(1, 2, 3, 4),
@@ -447,7 +461,168 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "PlpOutcomeModel rejects invalid predictions and feature schemas",
+	desc = "PlpOutcomeModel projects private copies onto fitted references",
+	code = {
+		plceData <- makeOutcomeModelData(covariateIds = c(101, 102))
+		withr::defer(expr = Andromeda::close(plceData))
+		predictionData <- makeOutcomeModelData(covariateIds = c(101, 103))
+		withr::defer(expr = Andromeda::close(predictionData))
+		predictionCovariates <- PatientLevelCausalEffect:::collectTable(
+			predictionData$covariates
+		)
+		extraRows <- predictionCovariates$covariateId == 103
+		predictionCovariates$covariateValue[extraRows] <- c(5, 6, 7, 8)[
+			predictionCovariates$rowId[extraRows]
+		]
+		predictionData[["covariates"]] <- predictionCovariates
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(
+			predictionData$covariates
+		)
+		originalReference <- PatientLevelCausalEffect:::collectTable(
+			predictionData$covariateRef
+		)
+		originalAnalysis <- PatientLevelCausalEffect:::collectTable(
+			predictionData$analysisRef
+		)
+		projected <- list()
+		testthat::local_mocked_bindings(
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeMockTrainData(
+					plpData = plpData,
+					population = population
+				))
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				structure(list(), class = "plpModel")
+			},
+			predictPlp = function(plpModel, plpData, population, timepoint) {
+				projected$covariateRef <<- PatientLevelCausalEffect:::collectTable(
+					plpData$covariateData$covariateRef
+				)
+				projected$covariates <<- PatientLevelCausalEffect:::collectTable(
+					plpData$covariateData$covariates
+				)
+				projected$analysisRef <<- PatientLevelCausalEffect:::collectTable(
+					plpData$covariateData$analysisRef
+				)
+				projected$timepoint <<- timepoint
+				data.frame(rowId = rev(population$rowId), value = c(0.8, 0.2))
+			},
+			.package = "PatientLevelPrediction"
+		)
+		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
+		)
+		model$fit(
+			data = plceData,
+			population = makeOutcomeModelPopulation(),
+			outputDirectory = outputDirectory
+		)
+		testthat::expect_identical(
+			object = model$predict(
+				data = predictionData,
+				population = data.frame(rowId = c(4, 1))
+			),
+			expected = c(0.2, 0.8)
+		)
+		testthat::expect_identical(
+			object = projected$covariateRef,
+			expected = PatientLevelCausalEffect:::collectTable(plceData$covariateRef)
+		)
+		testthat::expect_identical(
+			object = projected$analysisRef,
+			expected = PatientLevelCausalEffect:::collectTable(plceData$analysisRef)
+		)
+		testthat::expect_identical(
+			object = projected$covariates,
+			expected = originalCovariates[originalCovariates$covariateId == 101, ]
+		)
+		testthat::expect_identical(object = projected$timepoint, expected = 14L)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(predictionData$covariates),
+			expected = originalCovariates
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(predictionData$covariateRef),
+			expected = originalReference
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(predictionData$analysisRef),
+			expected = originalAnalysis
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "PlpOutcomeModel closes private copies after backend prediction errors",
+	code = {
+		plceData <- makeOutcomeModelData(covariateIds = c(101, 102))
+		withr::defer(expr = Andromeda::close(plceData))
+		predictionData <- makeOutcomeModelData(covariateIds = c(101, 103))
+		withr::defer(expr = Andromeda::close(predictionData))
+		projectedCopy <- NULL
+		testthat::local_mocked_bindings(
+			savePlpModel = function(plpModel, dirPath) invisible(NULL),
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = makeMockTrainData(
+					plpData = plpData,
+					population = population
+				))
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				structure(list(), class = "plpModel")
+			},
+			predictPlp = function(plpModel, plpData, population, timepoint) {
+				projectedCopy <<- plpData$covariateData
+				rlang::abort("simulated backend prediction failure")
+			},
+			.package = "PatientLevelPrediction"
+		)
+		outputDirectory <- tempfile(pattern = "plp-outcome-model-")
+		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
+		model <- PatientLevelCausalEffect:::PlpOutcomeModel$new(
+			outcomeModelSettings = createPlpOutcomeModelSettings(
+				modelSettings = makeOutcomeModelSettings()
+			)
+		)
+		model$fit(
+			data = plceData,
+			population = makeOutcomeModelPopulation(),
+			outputDirectory = outputDirectory
+		)
+		testthat::expect_error(
+			object = model$predict(
+				data = predictionData,
+				population = data.frame(rowId = c(1, 3))
+			),
+			regexp = "simulated backend prediction failure"
+		)
+		testthat::expect_false(object = is.null(projectedCopy))
+		testthat::expect_false(object = DBI::dbIsValid(projectedCopy))
+		testthat::expect_true(object = DBI::dbIsValid(plceData))
+		testthat::expect_true(object = model$isFitted())
+	}
+)
+
+testthat::test_that(
+	desc = "PlpOutcomeModel rejects invalid predictions and malformed inputs",
 	code = {
 		plceData <- makeOutcomeModelData()
 		withr::defer(expr = Andromeda::close(plceData))
@@ -492,14 +667,35 @@ testthat::test_that(
 			population = trainingPopulation,
 			outputDirectory = outputDirectory
 		)
-		mismatchedData <- makeOutcomeModelData(covariateIds = c(101, 999))
+		mismatchedData <- makeOutcomeModelData(covariateIds = c(101, 102))
 		withr::defer(expr = Andromeda::close(mismatchedData))
+		orphanCovariates <- PatientLevelCausalEffect:::collectTable(
+			mismatchedData$covariates
+		)
+		orphanCovariates$covariateId[1] <- 999
+		mismatchedData[["covariates"]] <- orphanCovariates
 		testthat::expect_error(
 			object = model$predict(
 				data = mismatchedData,
 				population = data.frame(rowId = c(1, 3))
 			),
-			regexp = "Feature schema mismatch"
+			regexp = "covariateRef"
+		)
+		malformedData <- makeOutcomeModelData(covariateIds = c(101, 102))
+		withr::defer(expr = Andromeda::close(malformedData))
+		malformedReference <- PatientLevelCausalEffect:::collectTable(
+			malformedData$covariateRef
+		)
+		malformedData[["covariateRef"]] <- rbind(
+			malformedReference,
+			malformedReference
+		)
+		testthat::expect_error(
+			object = model$predict(
+				data = malformedData,
+				population = data.frame(rowId = c(1, 3))
+			),
+			regexp = "covariateRef"
 		)
 		for (values in list(c(-0.2, 0.8), c(0.2, 1.2))) {
 			predictions <- data.frame(rowId = c(1, 3), value = values)
@@ -748,9 +944,36 @@ testthat::test_that(
 			object = model$predict(data = plceData, population = predictionPopulation),
 			expected = stats::plogis(q = 0.8 * rev(covariateValues) - 0.4)
 		)
+		changedData <- makeOutcomeModelData(covariateIds = c(101, 103))
+		withr::defer(expr = Andromeda::close(changedData))
+		changedCovariates <- PatientLevelCausalEffect:::collectTable(
+			changedData$covariates
+		)
+		sharedRows <- changedCovariates$covariateId == 101
+		changedCovariates$covariateValue[sharedRows] <-
+			covariateValues[changedCovariates$rowId[sharedRows]]
+		extraRows <- changedCovariates$covariateId == 103
+		changedCovariates$covariateValue[extraRows] <-
+			c(5, 6, 7, 8)[changedCovariates$rowId[extraRows]]
+		changedData[["covariates"]] <- changedCovariates
+		changedReference <- PatientLevelCausalEffect:::collectTable(
+			changedData$covariateRef
+		)
+		testthat::expect_equal(
+			object = model$predict(data = changedData, population = predictionPopulation),
+			expected = stats::plogis(q = 0.8 * rev(covariateValues))
+		)
 		testthat::expect_identical(
 			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
 			expected = covariates
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(changedData$covariates),
+			expected = changedCovariates
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(changedData$covariateRef),
+			expected = changedReference
 		)
 	}
 )
@@ -807,6 +1030,10 @@ testthat::test_that(
 		testthat::expect_true(object = model$isFitted())
 		testthat::expect_identical(
 			object = model$predict(data = plceData, population = data.frame(rowId = c(1, 3))),
+			expected = c(0.2, 0.2)
+		)
+		testthat::expect_identical(
+			object = model$predict(data = changedData, population = data.frame(rowId = c(1, 3))),
 			expected = c(0.2, 0.2)
 		)
 	}

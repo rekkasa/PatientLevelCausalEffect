@@ -16,6 +16,7 @@ GlmnetOutcomeModel <- R6::R6Class(
 		settings = NULL,
 		glmnetModel = NULL,
 		featureSchema = NULL,
+		fittedFeatures = NULL,
 		selectedLambda = NULL
 	),
 	public = list(
@@ -62,7 +63,11 @@ GlmnetOutcomeModel <- R6::R6Class(
 					if (ncol(x) < 2L) {
 						rlang::abort("glmnet requires at least two covariate columns.")
 					}
-					featureSchema <- createFeatureSchema(covariateRef = sparseData$covariateRef)
+					fittedFeatures <- captureOutcomeFeatures(
+						covariateRef = sparseData$covariateRef,
+						analysisRef = data$analysisRef
+					)
+					featureSchema <- fittedFeatures$schema
 					colnames(x) <- as.character(featureSchema$covariateIds)
 					selectedLambda <- settings$lambda
 					foldid <- NULL
@@ -98,6 +103,7 @@ GlmnetOutcomeModel <- R6::R6Class(
 					)
 					private$glmnetModel <- fittedModel
 					private$featureSchema <- featureSchema
+					private$fittedFeatures <- fittedFeatures
 					private$selectedLambda <- selectedLambda
 					logOutcomeModelEvent(
 						level = "info", event = "outcome_model.fit.completed",
@@ -134,11 +140,20 @@ GlmnetOutcomeModel <- R6::R6Class(
 					validateFittedState(isFitted = self$isFitted())
 					validatePlceData(data = data, purpose = "prediction")
 					validateOutcomeModelPredictionPopulation(data = data, population = population)
-					validateFeatureSchema(
-						covariateRef = data$covariateRef, featureSchema = private$featureSchema
+					sparseData <- toSparseMatrix(data = data, population = population)
+					predictionFeatures <- captureOutcomeFeatures(
+						covariateRef = sparseData$covariateRef,
+						analysisRef = data$analysisRef
 					)
-					x <- toSparseMatrix(data = data, population = population)$dataMatrix
-					colnames(x) <- as.character(private$featureSchema$covariateIds)
+					alignment <- getPredictionFeatureAlignment(
+						fittedFeatures = private$fittedFeatures,
+						predictionFeatures = predictionFeatures
+					)
+					x <- alignSparsePredictionMatrix(
+						dataMatrix = sparseData$dataMatrix,
+						fittedIds = private$fittedFeatures$schema$covariateIds,
+						alignment = alignment
+					)
 					predictions <- stats::predict(
 						object = private$glmnetModel, newx = x,
 						s = private$selectedLambda, type = "response"
@@ -172,7 +187,7 @@ GlmnetOutcomeModel <- R6::R6Class(
 		#' @description Report whether a complete successful fit is retained.
 		isFitted = function() {
 			!is.null(private$glmnetModel) && !is.null(private$featureSchema) &&
-				!is.null(private$selectedLambda)
+				!is.null(private$fittedFeatures) && !is.null(private$selectedLambda)
 		},
 		#' @description Return the configured model specification.
 		getSettings = function() {

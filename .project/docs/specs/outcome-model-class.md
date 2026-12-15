@@ -10,7 +10,7 @@
 - converting learner-prepared `PlceData` and population objects into
   PLP-compatible structures;
 - fitting one PLP model;
-- retaining the fitted model and training feature schema;
+- retaining the fitted model and its fitted covariate reference;
 - generating ordered binary-outcome risk predictions.
 
 The class does not implement S- or T-learner semantics.
@@ -123,8 +123,22 @@ complete fitted PatientLevelCausalEffect learner across R sessions remains out o
 A valid learner-prepared `PlceData` object containing the features under which
 risk should be predicted.
 
-Its covariate-ID schema must exactly equal the schema retained during fitting.
-Missing or unexpected feature IDs cause an error.
+Its covariate reference is aligned to the fitted feature schema:
+
+- Prediction-only covariate IDs are dropped because the fitted model has no
+  coefficient for them.
+- A fitted ID absent from the prediction reference contributes an implicit
+  zero unless its fitted analysis declares `missingMeansZero = "N"`.
+- When metadata is unavailable, including for ID-only references, the existing
+  sparse-zero convention applies.
+- Shared covariate and analysis metadata must not conflict where both sides
+  provide a value.
+
+Alignment does not rewrite recorded values; existing backend value validation
+still applies. An empty prediction reference is valid and contributes no
+features. Callers must supply data extracted with compatible covariate
+definitions and encodings; alignment cannot prove feature availability at
+another site.
 
 #### `population`
 
@@ -145,15 +159,15 @@ On success:
 
 - returns the fitted object inheriting from `"plpModel"`;
 - retains that model internally;
-- retains the training feature schema;
+- retains the fitted covariate reference and training feature schema;
 - retains the training `riskWindowEnd` as the binary model's prediction
   horizon;
 - makes `isFitted()` return `TRUE`.
 
 A later successful fit replaces the retained state.
 
-If fitting fails, any previously fitted model, feature schema, and prediction
-horizon remain unchanged.
+If fitting fails, any previously fitted model, fitted covariate reference,
+feature schema, and prediction horizon remain unchanged.
 
 ### `predictRisk()`
 
@@ -191,8 +205,9 @@ Returns a list containing:
 - `validateHyperparameterSettings()`
 - training-population validation
 - `validatePlceData()`
-- `createFeatureSchema()`
-- `validateFeatureSchema()`
+- `captureOutcomeFeatures()`
+- `getPredictionFeatureAlignment()`
+- `projectPlpCovariates()`
 - row-ID and probability validation
 - `logCateEvent()`
 
@@ -213,8 +228,8 @@ fitting and prediction interfaces.
 2. Reject non-binary model settings.
 3. Validate non-`NULL` `hyperParameterSettings`.
 4. Store the settings privately.
-5. Initialize the fitted model, feature schema, and prediction horizon to
-   `NULL`.
+5. Initialize the fitted model, fitted reference, feature schema, and
+   prediction horizon to `NULL`.
 
 ### Fitting
 
@@ -224,12 +239,12 @@ fitting and prediction interfaces.
 4. Confirm that population row IDs belong to `data`.
 5. Convert the learner-prepared data and population into PLP training
    structures.
-6. Capture the covariate-ID schema.
+6. Capture the ordered covariate and analysis references.
 7. Use PLP's default hyperparameter settings when the configured value is
    `NULL`; otherwise forward the configured object unchanged.
 8. Fit the binary PLP model using `outputDirectory`.
-9. Only after PLP succeeds, replace the retained model, schema, and training
-   horizon.
+9. Only after PLP succeeds, replace the retained model, fitted reference,
+   schema, and training horizon.
 10. Return the fitted PLP model directly.
 
 The supplied `PlceData` and population must not be modified.
@@ -238,12 +253,20 @@ The supplied `PlceData` and population must not be modified.
 
 1. Error if the adapter is not fitted.
 2. Validate prediction data and row IDs.
-3. Require an exact match with the retained feature schema.
-4. Convert the prepared inputs into PLP prediction structures.
-5. Predict using the `riskWindowEnd` retained from training.
-6. Align PLP results to the exact order of `population$rowId`.
-7. Validate the resulting probabilities.
-8. Return the numeric probability vector.
+3. Capture the prediction covariate and analysis references.
+4. Compute alignment against the retained fitted reference:
+   - reject conflicting available metadata;
+   - reject an absent fitted feature whose analysis declares
+     `missingMeansZero = "N"`.
+5. Reject observed covariate IDs that are absent from the prediction
+   covariate reference.
+6. Convert the prepared inputs into PLP prediction structures.
+7. If the ID sets differ, replace the private copy's references with the fitted
+   references and filter its sparse covariate rows to fitted IDs in DuckDB.
+8. Predict using the `riskWindowEnd` retained from training.
+9. Align PLP results to the exact order of `population$rowId`.
+10. Validate the resulting probabilities.
+11. Return the numeric probability vector.
 
 Because the supported model is binary, callers cannot request a different
 prediction time point. Different risk horizons require separately configured
@@ -303,7 +326,7 @@ error.
 - Forward explicit hyperparameter settings unchanged.
 - Use PLP defaults when hyperparameter settings are `NULL`.
 - Return and retain the fitted `"plpModel"`.
-- Capture the training feature schema and risk horizon.
+- Capture the fitted covariate and analysis references plus the risk horizon.
 - Leave caller-owned inputs unchanged.
 - Replace fitted state after a successful refit.
 - Preserve prior fitted state after a failed refit.
@@ -311,14 +334,21 @@ error.
 ### Prediction
 
 - Reject prediction before successful fitting.
-- Accept prediction data with the exact training feature schema.
-- Reject missing or unexpected covariate IDs.
+- Accept prediction data with an identical feature reference.
+- Accept a valid same-definition cohort whose reference has extra IDs; drop
+  prediction-only IDs.
+- Accept absent fitted IDs as implicit zeros when their analyses permit zero.
+- Reject an absent fitted ID whose analysis declares `missingMeansZero = "N"`.
+- Accept an empty prediction reference of eligible fitted IDs.
+- Reject conflicting shared covariate or analysis metadata.
+- Reject observed covariate IDs absent from the prediction reference.
 - Reject duplicate, missing, invalid, or unmatched row IDs.
 - Pass the retained training risk horizon to PLP.
 - Return one probability per requested row.
 - Restore the exact requested row order when PLP returns another order.
 - Reject missing, non-finite, or out-of-range predictions.
 - Leave prediction inputs unchanged.
+- Close the private PLP copy after success or failure.
 
 ### Logging
 
@@ -353,7 +383,7 @@ error.
 - The enclosing learner supplies a distinct output directory.
 - Populated output directories are rejected.
 - Prediction returns ordered, validated probabilities.
-- Prediction requires an exact feature-schema match.
+- Prediction aligns changed feature references to the fitted schema.
 - The model's training risk window defines its fixed binary prediction horizon.
 - Failed refitting preserves the previous successful state.
 - Logging uses the existing caller-configured infrastructure.
@@ -397,7 +427,7 @@ risk prediction.
 - No exported API.
 - No mutation of caller-owned `PlceData`.
 - Binary PLP models only.
-- Exact prediction feature compatibility.
+- Prediction alignment through fitted covariate and analysis references.
 - Atomic replacement of fitted state.
 - No global logger configuration.
 - No automatic overwrite of existing artifacts.

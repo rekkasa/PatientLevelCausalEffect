@@ -4,17 +4,27 @@ makeGlmnetFixture <- function(covariateIds = c(101, 102)) {
 	x1 <- rep(x = seq(from = -2, to = 2, length.out = 24L), times = 4L)
 	x2 <- sin(rowIds * 1.7)
 	labels <- as.integer((rowIds %% 7L) < (2L + treatment + as.integer(x1 > 0)))
+	featureValues <- as.numeric(unlist(
+		x = rep(x = list(x1, x2), length.out = length(covariateIds)),
+		use.names = FALSE
+	))
 	covariateData <- FeatureExtraction::createEmptyCovariateData(
 		cohortIds = 1L, aggregated = FALSE, temporal = FALSE
 	)
 	covariateData[["covariates"]] <- data.frame(
 		rowId = rep(x = rowIds, times = length(covariateIds)),
 		covariateId = rep(x = covariateIds, each = length(rowIds)),
-		covariateValue = rep(x = c(x1, x2), length.out = length(rowIds) * length(covariateIds))
+		covariateValue = featureValues
 	)
 	covariateData[["covariateRef"]] <- data.frame(
-		covariateId = covariateIds, covariateName = paste0("Feature ", covariateIds),
-		analysisId = 1, conceptId = 0
+		covariateId = covariateIds,
+		covariateName = if (length(covariateIds) == 0L) {
+			character(0)
+		} else {
+			paste0("Feature ", covariateIds)
+		},
+		analysisId = rep.int(1, times = length(covariateIds)),
+		conceptId = rep.int(0, times = length(covariateIds))
 	)
 	covariateData[["analysisRef"]] <- data.frame(
 		analysisId = 1, analysisName = "Baseline", domainId = "Measurement",
@@ -342,7 +352,113 @@ testthat::test_that(desc = "CV folds are stratified balanced deterministic and p
 	), class = "glmnet")
 })
 
-testthat::test_that(desc = "prediction validates row keys and rejects changed feature schemas", code = {
+testthat::test_that(desc = "prediction aligns changed feature references to the fitted schema", code = {
+	fixture <- makeGlmnetFixture()
+	withr::defer(Andromeda::close(fixture$data))
+	extraFixture <- makeGlmnetFixture(covariateIds = c(101, 102, 103))
+	withr::defer(Andromeda::close(extraFixture$data))
+	missingFixture <- makeGlmnetFixture(covariateIds = 101)
+	withr::defer(Andromeda::close(missingFixture$data))
+	emptyFixture <- makeGlmnetFixture(covariateIds = numeric())
+	withr::defer(Andromeda::close(emptyFixture$data))
+	predictionPopulation <- fixture$population[c(81, 4, 72), "rowId", drop = FALSE]
+	expectedX <- PatientLevelCausalEffect::toSparseMatrix(
+		data = fixture$data, population = predictionPopulation
+	)$dataMatrix
+	colnames(expectedX) <- c("101", "102")
+	expectedSummary <- Matrix::summary(expectedX)
+	sharedSummary <- expectedSummary[expectedSummary$j == 1L, ]
+	expectedMissingX <- Matrix::sparseMatrix(
+		i = sharedSummary$i, j = rep.int(1L, times = nrow(sharedSummary)),
+		x = sharedSummary$x, dims = c(nrow(expectedX), 2L),
+		dimnames = list(NULL, c("101", "102")), repr = "C"
+	)
+	expectedEmptyX <- Matrix::sparseMatrix(
+		i = integer(0), j = integer(0), x = numeric(0),
+		dims = c(nrow(expectedX), 2L),
+		dimnames = list(NULL, c("101", "102")), repr = "C"
+	)
+	testthat::expect_true(any(
+		PatientLevelCausalEffect:::collectTable(extraFixture$data$covariates)$covariateId ==
+			103 &
+			PatientLevelCausalEffect:::collectTable(extraFixture$data$covariates)$covariateValue !=
+				0
+	))
+	testthat::expect_identical(
+		object = PatientLevelCausalEffect:::collectTable(
+			missingFixture$data$covariateRef
+		)$covariateId,
+		expected = 101
+	)
+	testthat::expect_identical(
+		object = nrow(PatientLevelCausalEffect:::collectTable(
+			emptyFixture$data$covariates
+		)),
+		expected = 0L
+	)
+
+	for (outcomeType in c("binary", "continuous")) {
+		settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+			outcomeType = outcomeType, lambda = 0.02
+		)
+		model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+			outcomeModelSettings = settings
+		)
+		path <- glmnetTestDirectory()
+		response <- if (outcomeType == "continuous") {
+			fixture$response
+		} else {
+			NULL
+		}
+		fitted <- model$fit(
+			data = fixture$data, population = fixture$population,
+			outputDirectory = path, response = response
+		)
+		artifact <- readRDS(file = file.path(path, "model.rds"))
+		testthat::expect_identical(
+			object = artifact$featureSchema$covariateIds,
+			expected = c(101, 102)
+		)
+		directPredict <- function(newx) {
+			as.numeric(stats::predict(
+				object = fitted, newx = newx, s = artifact$selectedLambda,
+				type = "response"
+			))
+		}
+		expected <- directPredict(newx = expectedX)
+		testthat::expect_equal(
+			object = model$predict(data = fixture$data, population = predictionPopulation),
+			expected = expected
+		)
+		testthat::expect_equal(
+			object = model$predict(data = extraFixture$data, population = predictionPopulation),
+			expected = expected
+		)
+		testthat::expect_equal(
+			object = model$predict(data = missingFixture$data, population = predictionPopulation),
+			expected = directPredict(newx = expectedMissingX)
+		)
+		testthat::expect_equal(
+			object = model$predict(data = emptyFixture$data, population = predictionPopulation),
+			expected = directPredict(newx = expectedEmptyX)
+		)
+		testthat::expect_equal(
+			object = model$predict(
+				data = fixture$data,
+				population = predictionPopulation[3:1, , drop = FALSE]
+			),
+			expected = rev(expected)
+		)
+		testthat::expect_true(all(is.finite(expected)))
+		if (outcomeType == "binary") {
+			testthat::expect_true(all(expected >= 0 & expected <= 1))
+		} else {
+			testthat::expect_true(any(expected > 1 | expected < 0))
+		}
+	}
+})
+
+testthat::test_that(desc = "prediction rejects invalid row keys and malformed inputs", code = {
 	fixture <- makeGlmnetFixture()
 	withr::defer(Andromeda::close(fixture$data))
 	model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
@@ -359,15 +475,55 @@ testthat::test_that(desc = "prediction validates row keys and rejects changed fe
 			regexp = "population|rowId"
 		)
 	}
-	originalRef <- PatientLevelCausalEffect:::collectTable(fixture$data$covariateRef)
-	for (ids in list(101, c(101, 102, 103), c(101, 103))) {
-		fixture$data[["covariateRef"]] <- data.frame(covariateId = ids)
-		testthat::expect_error(
-			object = model$predict(data = fixture$data, population = fixture$population),
-			regexp = "schema|covariate|feature"
-		)
-	}
-	fixture$data[["covariateRef"]] <- originalRef
+
+	orphanData <- makeGlmnetFixture()
+	withr::defer(Andromeda::close(orphanData$data))
+	orphanCovariates <- PatientLevelCausalEffect:::collectTable(orphanData$data$covariates)
+	orphanCovariates$covariateId[1] <- 104
+	orphanData$data[["covariates"]] <- orphanCovariates
+	testthat::expect_error(
+		object = model$predict(data = orphanData$data, population = data.frame(rowId = c(1, 2))),
+		regexp = "covariateRef"
+	)
+
+	malformedRef <- makeGlmnetFixture()
+	withr::defer(Andromeda::close(malformedRef$data))
+	malformedRef$data[["covariateRef"]] <- data.frame(covariateId = c(101, 101))
+	testthat::expect_error(
+		object = model$predict(data = malformedRef$data, population = data.frame(rowId = c(1, 2))),
+		regexp = "covariateRef"
+	)
+	malformedRef$data[["covariateRef"]] <- data.frame(other = 1)
+	testthat::expect_error(
+		object = model$predict(data = malformedRef$data, population = data.frame(rowId = c(1, 2))),
+		regexp = "covariateId"
+	)
+
+	malformedAnalysis <- makeGlmnetFixture()
+	withr::defer(Andromeda::close(malformedAnalysis$data))
+	analysisRef <- PatientLevelCausalEffect:::collectTable(malformedAnalysis$data$analysisRef)
+	malformedAnalysis$data[["analysisRef"]] <- rbind(analysisRef, analysisRef)
+	testthat::expect_error(
+		object = model$predict(data = malformedAnalysis$data, population = data.frame(rowId = c(1, 2))),
+		regexp = "analysisRef\\$analysisId"
+	)
+
+	invalidValues <- makeGlmnetFixture()
+	withr::defer(Andromeda::close(invalidValues$data))
+	invalidCovariates <- PatientLevelCausalEffect:::collectTable(invalidValues$data$covariates)
+	invalidCovariates$covariateValue[1] <- NA_real_
+	invalidValues$data[["covariates"]] <- invalidCovariates
+	testthat::expect_error(
+		object = model$predict(data = invalidValues$data, population = data.frame(rowId = c(1, 2))),
+		regexp = "finite numeric"
+	)
+	invalidCovariates$covariateValue[1] <- Inf
+	invalidValues$data[["covariates"]] <- invalidCovariates
+	testthat::expect_error(
+		object = model$predict(data = invalidValues$data, population = data.frame(rowId = c(1, 2))),
+		regexp = "finite numeric"
+	)
+	testthat::expect_true(model$isFitted())
 	oneFeature <- makeGlmnetFixture(covariateIds = 101)
 	withr::defer(Andromeda::close(oneFeature$data))
 	testthat::expect_error(object = model$fit(

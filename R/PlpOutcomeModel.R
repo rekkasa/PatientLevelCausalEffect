@@ -51,6 +51,22 @@ closePlpCovariateData <- function(plpData) {
 	invisible(NULL)
 }
 
+projectPlpCovariates <- function(covariateData, fittedFeatures) {
+	covariateData[["covariateRef"]] <- fittedFeatures$covariateRef
+	if (!is.null(fittedFeatures$analysisRef)) {
+		covariateData[["analysisRef"]] <- fittedFeatures$analysisRef
+	}
+	DBI::dbExecute(
+		conn = covariateData,
+		statement = paste(
+			"DELETE FROM covariates WHERE NOT EXISTS (",
+			"SELECT 1 FROM covariateRef",
+			"WHERE covariateRef.covariateId = covariates.covariateId)"
+		)
+	)
+	invisible(covariateData)
+}
+
 getPlpPopulationRowCount <- function(population) {
 	if (!is.data.frame(population)) {
 		return(0L)
@@ -64,6 +80,7 @@ PlpOutcomeModel <- R6::R6Class(
 		settings = NULL,
 		plpModel = NULL,
 		featureSchema = NULL,
+		fittedFeatures = NULL,
 		riskWindowStart = NULL,
 		riskWindowEnd = NULL
 	),
@@ -103,7 +120,11 @@ PlpOutcomeModel <- R6::R6Class(
 						argumentName = "population"
 					)
 					validateOutcomeModelOutputDirectory(outputDirectory = outputDirectory)
-					featureSchema <- createFeatureSchema(covariateRef = data$covariateRef)
+					fittedFeatures <- captureOutcomeFeatures(
+						covariateRef = data$covariateRef,
+						analysisRef = data$analysisRef
+					)
+					featureSchema <- fittedFeatures$schema
 					riskWindowStart <- data@studySettings$riskWindowStart
 					riskWindowEnd <- data@studySettings$riskWindowEnd
 					plpData <- createPlpData(data = data)
@@ -150,6 +171,7 @@ PlpOutcomeModel <- R6::R6Class(
 					)
 					private$plpModel <- fittedModel
 					private$featureSchema <- featureSchema
+					private$fittedFeatures <- fittedFeatures
 					private$riskWindowStart <- riskWindowStart
 					private$riskWindowEnd <- riskWindowEnd
 					logOutcomeModelEvent(
@@ -186,11 +208,33 @@ PlpOutcomeModel <- R6::R6Class(
 					validateFittedState(isFitted = self$isFitted())
 					validatePlceData(data = data, purpose = "prediction")
 					validateOutcomeModelPredictionPopulation(data = data, population = population)
-					validateFeatureSchema(
+					predictionFeatures <- captureOutcomeFeatures(
 						covariateRef = data$covariateRef,
-						featureSchema = private$featureSchema
+						analysisRef = data$analysisRef
 					)
+					alignment <- getPredictionFeatureAlignment(
+						fittedFeatures = private$fittedFeatures,
+						predictionFeatures = predictionFeatures
+					)
+					observationIds <- dplyr::pull(
+						dplyr::distinct(data$covariates, covariateId),
+						covariateId
+					)
+					if (any(
+						!observationIds %in% predictionFeatures$schema$covariateIds
+					)) {
+						rlang::abort(
+							"covariates$covariateId must occur in covariateRef$covariateId."
+						)
+					}
 					plpData <- createPlpData(data = data)
+					if (length(alignment$missingIds) > 0L ||
+						length(alignment$unexpectedIds) > 0L) {
+						projectPlpCovariates(
+							covariateData = plpData$covariateData,
+							fittedFeatures = private$fittedFeatures
+						)
+					}
 					plpPopulation <- createPlpPopulation(
 						population = population,
 						dataPopulation = data@population,
@@ -232,7 +276,8 @@ PlpOutcomeModel <- R6::R6Class(
 			)
 		},
 		isFitted = function() {
-			!is.null(private$plpModel)
+			!is.null(private$plpModel) && !is.null(private$featureSchema) &&
+				!is.null(private$fittedFeatures)
 		},
 		getSettings = function() {
 			private$settings

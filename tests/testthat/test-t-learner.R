@@ -1073,13 +1073,24 @@ testthat::test_that(
 			)
 		)
 		testthat::expect_identical(object = predictionCalls, expected = c(2L, 1L))
-		mismatchedData <- makeTLearnerData()
-		withr::defer(expr = Andromeda::close(mismatchedData))
-		mismatchedCovariateRef <- PatientLevelCausalEffect:::collectTable(
-			mismatchedData$covariateRef
+		extendedData <- makeTLearnerData()
+		withr::defer(expr = Andromeda::close(extendedData))
+		extendedCovariates <- PatientLevelCausalEffect:::collectTable(
+			extendedData$covariates
 		)
-		mismatchedData$covariateRef <- rbind(
-			mismatchedCovariateRef,
+		extraCovariates <- extendedCovariates
+		extraCovariates$covariateId <- rep.int(102, times = nrow(extraCovariates))
+		extraCovariates$covariateValue <- c(2, 3, 4, 5)
+		combinedCovariates <- rbind(
+			extendedCovariates,
+			extraCovariates
+		)
+		extendedData[["covariates"]] <- combinedCovariates
+		extendedReference <- PatientLevelCausalEffect:::collectTable(
+			extendedData$covariateRef
+		)
+		extendedData[["covariateRef"]] <- rbind(
+			extendedReference,
 			data.frame(
 				covariateId = 102,
 				covariateName = "Covariate 102",
@@ -1087,14 +1098,23 @@ testthat::test_that(
 				conceptId = 0
 			)
 		)
-		testthat::expect_error(
-			object = learner$predict(
-				data = mismatchedData,
-				population = data.frame(rowId = c(4, 1))
-			),
-			regexp = "Feature schema mismatch"
+		extendedResult <- learner$predict(
+			data = extendedData,
+			population = data.frame(rowId = c(4, 1))
 		)
-		testthat::expect_identical(object = predictionCalls, expected = c(2L, 1L))
+		testthat::expect_equal(object = extendedResult, expected = result)
+		testthat::expect_identical(
+			object = extendedResult$rowId,
+			expected = c(4, 1)
+		)
+		testthat::expect_identical(
+			object = predictionCalls,
+			expected = c(2L, 1L, 2L, 1L)
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(extendedData$covariates),
+			expected = combinedCovariates
+		)
 	}
 )
 

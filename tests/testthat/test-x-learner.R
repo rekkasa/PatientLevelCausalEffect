@@ -579,6 +579,81 @@ testthat::test_that(
 			file.path(outputDirectory, "target-meta", "model.rds"),
 			file.path(outputDirectory, "comparator-meta", "model.rds")
 		))))
+
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(
+			plceData$covariates
+		)
+		originalReference <- PatientLevelCausalEffect:::collectTable(
+			plceData$covariateRef
+		)
+		fittedReferenceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(fittedReferenceData))
+		fittedReferenceCovariates <- PatientLevelCausalEffect:::collectTable(
+			fittedReferenceData$covariates
+		)
+		fittedReferenceData[["covariates"]] <- fittedReferenceCovariates[
+			fittedReferenceCovariates$covariateId == 101L,
+			,
+			drop = FALSE
+		]
+		changedData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(changedData))
+		changedCovariates <- PatientLevelCausalEffect:::collectTable(
+			changedData$covariates
+		)
+		sharedCovariates <- changedCovariates[
+			changedCovariates$covariateId == 101L,
+			,
+			drop = FALSE
+		]
+		extraCovariates <- sharedCovariates
+		extraCovariates$covariateId <- rep.int(103L, times = nrow(extraCovariates))
+		extraCovariates$covariateValue <- seq_len(nrow(extraCovariates)) + 2
+		changedData[["covariates"]] <- rbind(
+			sharedCovariates,
+			extraCovariates
+		)
+		changedReference <- PatientLevelCausalEffect:::collectTable(
+			changedData$covariateRef
+		)
+		sharedReference <- changedReference[
+			changedReference$covariateId == 101L,
+			,
+			drop = FALSE
+		]
+		extraReference <- sharedReference
+		extraReference$covariateId <- 103L
+		extraReference$covariateName <- "Feature 103"
+		changedData[["covariateRef"]] <- rbind(
+			sharedReference,
+			extraReference
+		)
+		population <- data.frame(
+			rowId = c(8, 5, 2),
+			extra = c("first", "second", "third"),
+			stringsAsFactors = FALSE
+		)
+		fittedReferenceResult <- learner$predict(
+			data = fittedReferenceData,
+			population = population
+		)
+		changedResult <- learner$predict(
+			data = changedData,
+			population = population
+		)
+		testthat::expect_equal(object = changedResult, expected = fittedReferenceResult)
+		testthat::expect_identical(
+			object = changedResult$rowId,
+			expected = population$rowId
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
+			expected = originalCovariates
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData$covariateRef),
+			expected = originalReference
+		)
 	}
 )
 

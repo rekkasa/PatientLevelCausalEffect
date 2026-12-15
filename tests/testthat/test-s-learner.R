@@ -358,7 +358,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "SLearner rejects invalid prediction requests and incompatible schemas",
+	desc = "SLearner aligns changed prediction schemas and rejects invalid row IDs",
 	code = {
 		plceData <- makeSLearnerData()
 		withr::defer(expr = Andromeda::close(plceData))
@@ -375,6 +375,7 @@ testthat::test_that(
 			regexp = "Call fit"
 		)
 
+		predictionChecks <- list()
 		testthat::local_mocked_bindings(
 			splitData = function(plpData, population, splitSettings) {
 				list(Train = makeSLearnerMockTrainData(
@@ -396,7 +397,29 @@ testthat::test_that(
 				dirPath
 			},
 			predictPlp = function(plpModel, plpData, population, timepoint) {
-				data.frame(rowId = population$rowId, value = 0.5)
+				covariates <- dplyr::collect(plpData$covariateData$covariates)
+				covariateRef <- dplyr::collect(plpData$covariateData$covariateRef)
+				treatmentRows <- covariates$rowId[covariates$covariateId == 999]
+				allTreated <- all(population$rowId %in% treatmentRows)
+				predictionChecks[[length(predictionChecks) + 1L]] <<- list(
+					hasExtraFeature = 103 %in% covariates$covariateId,
+					referenceHasTreatment = 999 %in% covariateRef$covariateId,
+					treatmentValues = covariates$covariateValue[
+						covariates$covariateId == 999
+					],
+					allTreated = allTreated,
+					population = population
+				)
+				riskByRowId <- if (allTreated) {
+					c("1" = 0.1, "4" = 0.2)
+				} else {
+					c("1" = 0.4, "4" = 0.5)
+				}
+				returnedRowIds <- rev(population$rowId)
+				data.frame(
+					rowId = returnedRowIds,
+					value = unname(riskByRowId[as.character(returnedRowIds)])
+				)
 			},
 			.package = "PatientLevelPrediction"
 		)
@@ -411,14 +434,47 @@ testthat::test_that(
 			),
 			regexp = "rowId"
 		)
-		mismatchedData <- makeSLearnerData(covariateIds = c(101, 102, 103))
-		withr::defer(expr = Andromeda::close(mismatchedData))
-		testthat::expect_error(
-			object = learner$predict(
-				data = mismatchedData,
-				population = data.frame(rowId = c(1, 4))
-			),
-			regexp = "Feature schema mismatch"
+		changedData <- makeSLearnerData(covariateIds = c(101, 102, 103))
+		withr::defer(expr = Andromeda::close(changedData))
+		changedCovariates <- PatientLevelCausalEffect:::collectTable(
+			changedData$covariates
+		)
+		result <- learner$predict(
+			data = changedData,
+			population = data.frame(rowId = c(4, 1))
+		)
+		testthat::expect_equal(
+			object = result,
+			expected = data.frame(
+				rowId = c(4, 1),
+				mu0 = c(0.5, 0.4),
+				mu1 = c(0.2, 0.1),
+				plce = c(0.3, 0.3)
+			)
+		)
+		testthat::expect_length(object = predictionChecks, n = 2L)
+		comparatorCall <- predictionChecks[[1L]]
+		targetCall <- predictionChecks[[2L]]
+		testthat::expect_false(object = comparatorCall$hasExtraFeature)
+		testthat::expect_true(object = comparatorCall$referenceHasTreatment)
+		testthat::expect_length(object = comparatorCall$treatmentValues, n = 0L)
+		testthat::expect_false(object = comparatorCall$allTreated)
+		testthat::expect_false(object = targetCall$hasExtraFeature)
+		testthat::expect_true(object = targetCall$referenceHasTreatment)
+		testthat::expect_true(object = length(targetCall$treatmentValues) > 0L)
+		testthat::expect_true(object = all(targetCall$treatmentValues == 1))
+		testthat::expect_true(object = targetCall$allTreated)
+		testthat::expect_identical(
+			object = comparatorCall$population$rowId,
+			expected = c(4, 1)
+		)
+		testthat::expect_identical(
+			object = targetCall$population$rowId,
+			expected = c(4, 1)
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(changedData$covariates),
+			expected = changedCovariates
 		)
 	}
 )

@@ -122,6 +122,17 @@ treatment covariate internally. Explicit `interactionCovariateIds` are retained
 but currently trigger a warning and are ignored during fitting; omit the
 argument when no interactions are requested.
 
+Prediction supports independently extracted cohorts that use compatible
+covariate definitions. Prediction-only covariate IDs are dropped because the
+fitted model has no coefficient for them. Fitted feature IDs absent from the
+prediction reference contribute implicit zeros when the fitted analysis
+metadata permits zero imputation; an absent fitted feature whose analysis
+declares `missingMeansZero = "N"` causes an error. Conflicting metadata for
+shared features or analyses also causes an error rather than silently
+reinterpreting the fitted schema. Callers are responsible for using compatible
+extraction settings and encodings: alignment can check schema compatibility,
+but it cannot establish that a feature is available at another site.
+
 This is a clean-break API: learner constructors no longer accept raw
 `modelSettings` or separate hyperparameter arguments. Put these in
 `createPlpOutcomeModelSettings()` and supply the resulting specification.
