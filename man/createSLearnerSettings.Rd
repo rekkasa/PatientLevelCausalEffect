@@ -44,8 +44,10 @@ mandatory for supported S-learner backends and cannot be enabled or
 disabled per fit. Baseline features and any future treatment interactions
 remain penalized. glmnet rescales submitted penalty factors to sum to the
 number of variables internally, so effective baseline penalties need not
-match an all-penalized fit; lambda selection is unchanged. The exemption
-does not guarantee a nonzero treatment estimate and does not protect
+match an all-penalized fit. Treatment exemption applies independently of
+the cross-validated \code{lambdaSelection} rule; see
+\code{createGlmnetOutcomeModelSettings()}. The exemption does not guarantee a
+nonzero treatment estimate and does not protect
 against confounding or other sources of bias.
 }
 \examples{

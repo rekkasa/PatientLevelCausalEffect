@@ -1,0 +1,106 @@
+---
+title: "Verified bugs and proposed fixes"
+format:
+  gfm:
+    toc: true
+---
+
+# Verified bugs and proposed fixes
+
+## 1. Prediction fails when sparse covariate IDs differ
+
+### Bug
+
+`validateFeatureSchema()` requires an exact match between the fitted and
+prediction `covariateRef` ID sets. A single extra or absent covariate ID aborts
+prediction. This blocks independently extracted train/test cohorts and
+cross-site prediction even when the features that overlap are compatible.
+
+The package constructs a sparse matrix with columns ordered by the input
+reference. Consequently, merely removing the strict check would be incorrect:
+glmnet requires prediction columns in the fitted order. PLP also needs a
+prediction reference that matches the model’s fitted feature IDs.
+
+### Proposed fix
+
+- At fit time, retain an in-memory snapshot of the fitted feature schema and
+  relevant `covariateRef`/`analysisRef` metadata.
+- At prediction time, map feature IDs by ID, never by column position:
+  - **Fitted feature absent from prediction reference:** use a zero column when
+    metadata permits that interpretation.
+  - **Prediction-only feature:** ignore it.
+  - **Shared feature:** keep its values and place it in the fitted column.
+    Reject known metadata conflicts such as a changed concept ID, analysis
+    window, or encoding.
+- For glmnet, remap the input `dgCMatrix` to exactly the fitted dimensions and
+  column order, preserving sparse representation.
+- For PLP, project only the adapter-owned prediction copy onto the fitted
+  reference. Remove extra-feature covariate rows and include fitted reference
+  rows for absent features without materializing zero-valued records. Validate
+  input covariate-reference coverage before projection so malformed/orphan
+  covariate rows cannot be hidden by filtering.
+- Preserve prediction row ordering, source data, and existing fitted model
+  formats. Keep `toSparseMatrix()` and the learner APIs unchanged.
+
+This assumes compatible covariate definitions and extraction settings.
+Alignment cannot establish whether a feature was unavailable at a site or was
+omitted because settings differed. Missing-feature and metadata rules should be
+documented and tested explicitly.
+
+## 2. S-learner treatment feature is penalized
+
+### Bug
+
+The S-learner adds treatment as covariate ID `999`. Both glmnet backends apply
+the configured penalty to every column, including treatment. PLP Ridge exposes
+`noShrinkage`, but its default exempts only the intercept. On large OMOP feature
+sets, regularization of the treatment coefficient can directly shrink
+counterfactual risk differences toward zero.
+
+### Proposed fix
+
+- Default to leaving the treatment feature unpenalized for supported
+  regularized S-learner backends.
+- In glmnet, pass a `penalty.factor` of zero for the treatment column and the
+  normal penalty factor for baseline covariates to both `glmnet()` and
+  `cv.glmnet()`. Determine the treatment column from its internal feature ID,
+  not its position.
+- For PLP Ridge, preserve user settings while adding treatment ID `999` to the
+  `noShrinkage` exclusions used for fitting. Do not silently rewrite unrelated
+  settings or affect T-learner models.
+- Keep any option to penalize treatment explicit, if retained; document the
+  default and scope.
+
+Test that the actual backend receives the treatment exemption for explicit and
+cross-validated glmnet fits, and verify PLP Ridge settings without changing
+baseline penalties. Include an S-learner regression test that confirms treatment
+counterfactuals still differ when the fitted coefficient is nonzero.
+
+## 3. Default glmnet CV selection can collapse treatment effects
+
+### Bug
+
+`createGlmnetOutcomeModelSettings(alpha = 0, lambda = NULL)` uses CV, and
+`GlmnetOutcomeModel$fit()` selects `lambda.1se`. This conservative rule can
+choose a large penalty and shrink even a simple S-learner treatment contrast
+nearly to zero. On the inspected 33-feature diabetes simulation, the result was
+also poorly correlated with the known CATE; using `lambda.min` alone did not
+resolve that discrepancy.
+
+### Proposed fix
+
+- Add a validated lambda-selection setting for CV fits, supporting at least
+  `lambda.1se` and `lambda.min`.
+- Keep explicit positive `lambda` behavior unchanged; the selection option
+  applies only when `lambda = NULL`.
+- Persist the selection setting and selected lambda in the existing model
+  artifact, while preserving behavior for old settings if artifacts are ever
+  read in future work.
+- Compare both selectors with treatment penalized and unpenalized on the same
+  held-out simulation cohorts. Evaluate calibration and prediction error as
+  well as correlation; do not infer that switching to `lambda.min` fixes causal
+  performance.
+
+Do not change the default selector solely from the reported correlation.
+Choose or retain the default after a controlled evaluation across relevant
+simulations, with the selection rule documented.

@@ -9,7 +9,8 @@ createGlmnetOutcomeModelSettings(
   alpha = 1,
   lambda = NULL,
   nfolds = 10L,
-  seed = 1L
+  seed = 1L,
+  lambdaSelection = "lambda.1se"
 )
 }
 \arguments{
@@ -22,6 +23,11 @@ createGlmnetOutcomeModelSettings(
 \item{nfolds}{Number of cross-validation folds, at least three.}
 
 \item{seed}{Nonnegative integer random seed.}
+
+\item{lambdaSelection}{Cross-validation rule: either \code{"lambda.1se"} (default)
+or \code{"lambda.min"}. \code{lambda.min} minimizes mean CV error; \code{lambda.1se} is
+the largest lambda within one standard error of the minimum. Both use the
+existing outcome-model CV loss and neither selects directly for CATE error.}
 }
 \value{
 A \code{GlmnetOutcomeModelSettings} and \code{OutcomeModelSettings} list.
@@ -30,10 +36,12 @@ A \code{GlmnetOutcomeModelSettings} and \code{OutcomeModelSettings} list.
 Create glmnet outcome model settings
 }
 \details{
-With \code{lambda = NULL}, deterministic folds select \code{lambda.1se} from
-\code{glmnet::cv.glmnet()}. Binary tuning requires at least \code{nfolds} rows of each
-outcome class; continuous tuning requires at least \code{nfolds} rows. Supply a
-positive lambda to bypass tuning. Fits standardize covariates internally and
-require at least two covariate columns. These folds perform model tuning,
-not causal cross-fitting; repeated episodes from one subject are not grouped.
+With \code{lambda = NULL}, deterministic folds select the configured
+\code{lambdaSelection} rule from \code{glmnet::cv.glmnet()}. Binary tuning requires
+at least \code{nfolds} rows of each outcome class; continuous tuning requires at
+least \code{nfolds} rows. Supply a positive lambda to bypass tuning; the
+selector is still validated but unused. Fits standardize covariates
+internally and require at least two covariate columns. These folds perform
+model tuning, not causal cross-fitting; repeated episodes from one subject
+are not grouped.
 }

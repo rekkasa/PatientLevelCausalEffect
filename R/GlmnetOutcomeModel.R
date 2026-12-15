@@ -50,6 +50,9 @@ GlmnetOutcomeModel <- R6::R6Class(
 					validatePlceData(data = data, purpose = "prediction")
 					validateOutcomeModelPredictionPopulation(data = data, population = population)
 					settings <- private$settings
+					if (!"lambdaSelection" %in% names(settings)) {
+						settings[["lambdaSelection"]] <- "lambda.1se"
+					}
 					if (identical(settings$outcomeType, "binary")) {
 						if (!is.null(response)) {
 							rlang::abort("response must be NULL for binary models; use outcomeCount.")
@@ -100,17 +103,31 @@ GlmnetOutcomeModel <- R6::R6Class(
 							what = glmnet::cv.glmnet,
 							args = glmnetArguments
 						)
-						selectedLambda <- fittedModel$lambda.1se
+						if (!inherits(x = fittedModel, what = "cv.glmnet")) {
+							rlang::abort(
+								"glmnet fitting did not return a valid model and selected lambda."
+							)
+						}
+						selectedLambda <- fittedModel[[settings[["lambdaSelection"]]]]
 					} else {
 						glmnetArguments$lambda <- selectedLambda
 						fittedModel <- do.call(
 							what = glmnet::glmnet,
 							args = glmnetArguments
 						)
+						if (!inherits(x = fittedModel, what = "glmnet")) {
+							rlang::abort(
+								"glmnet fitting did not return a valid model and selected lambda."
+							)
+						}
 					}
-					if (!inherits(x = fittedModel, what = c("glmnet", "cv.glmnet")) ||
-						length(selectedLambda) != 1L || !is.numeric(selectedLambda) ||
-						!is.finite(selectedLambda) || selectedLambda <= 0) {
+					validSelectedLambda <- is.numeric(selectedLambda) &&
+						!is.complex(selectedLambda) &&
+						is.null(dim(selectedLambda)) &&
+						length(selectedLambda) == 1L &&
+						!is.na(selectedLambda) &&
+						is.finite(selectedLambda) && selectedLambda > 0
+					if (!validSelectedLambda) {
 						rlang::abort("glmnet fitting did not return a valid model and selected lambda.")
 					}
 					saveRDS(

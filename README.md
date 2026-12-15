@@ -63,10 +63,24 @@ glmnetSettings <- PatientLevelCausalEffect::createGlmnetOutcomeModelSettings(
 	nfolds = 10L,
 	seed = 1L
 )
+
+# Opt into the minimum-CV-error penalty; the default is "lambda.1se".
+ridgeMinSettings <- PatientLevelCausalEffect::createGlmnetOutcomeModelSettings(
+	outcomeType = "binary",
+	alpha = 0,
+	lambda = NULL,
+	nfolds = 10L,
+	seed = 1L,
+	lambdaSelection = "lambda.min"
+)
 ```
 
-For glmnet, `lambda = NULL` selects `lambda.1se` by deterministic cross-validation; a positive
-scalar fits a fixed penalty. `alpha` ranges from zero (ridge) to one (lasso).
+For glmnet, `lambda = NULL` uses deterministic cross-validation; `lambdaSelection`
+chooses the CV rule: `"lambda.1se"` (the default) is the largest lambda within one
+standard error of the minimum, while `"lambda.min"` minimizes mean CV error. Both use
+the existing outcome-model CV loss and neither selects directly for CATE error. A
+positive scalar `lambda` fits a fixed penalty and bypasses tuning; `lambdaSelection`
+is still validated but unused. `alpha` ranges from zero (ridge) to one (lasso).
 The internal outcome model adapter also supports `outcomeType = "continuous"`
 with explicitly supplied responses, for future pseudo-outcome learners. S- and
 T-learners still require binary outcomes; continuous clinical endpoints are not
@@ -91,9 +105,12 @@ X-learner fits are unaffected. A nonempty PLP Ridge `param$includeCovariateIds`
 selection must include `999`, or fitting fails rather than silently dropping
 treatment. The exemption cannot be opted out of. glmnet rescales submitted
 penalty factors internally, so effective baseline penalties need not match an
-all-penalized fit; the `lambda.1se` behavior above is unchanged. Treatment may
-still be estimated as zero, and the exemption does not address confounding or
-establish causal validity.
+all-penalized fit; treatment exemption applies independently of the
+`lambdaSelection` rule. Treatment may still be estimated as zero, and the
+exemption does not address confounding or establish causal validity. Results of
+the controlled selector comparison, which retains `lambda.1se` as the package
+default, are documented in the
+[glmnet CV selection benchmark](.project/validation/glmnet-cv-selection.md).
 
 ## Learners
 
@@ -125,7 +142,11 @@ predictions <- tLearner$predict(
 a new or empty output directory. Adapters save their fitted models there;
 T-learner models are stored under separate `target` and `comparator` directories.
 glmnet writes `model.rds`, containing the model, selected lambda, settings, and
-feature schema; PLP retains its `model` directory format. Reloading a complete
+feature schema; `settings$lambdaSelection` records the configured CV rule (a
+fit-local `"lambda.1se"` for legacy settings that omit it), while the numeric
+`selectedLambda` is the penalty actually used for prediction. For fixed-lambda
+fits `selectedLambda` equals the configured `lambda` and the recorded selector
+was unused. PLP retains its `model` directory format. Reloading a complete
 fitted learner is not yet supported. Failed fits may leave partial artifacts;
 use a fresh output directory when retrying.
 After a successful fit, `getModel()` returns the raw backend model for an

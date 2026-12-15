@@ -1,0 +1,311 @@
+---
+title: "Code implementation plan: S-learner treatment penalty"
+format: gfm
+---
+
+# Code Implementation Plan
+
+## Overview
+
+Implement fix 2 in `fixes.qmd`: exempt the S-learner's treatment main effect
+from regularization by default for the native glmnet adapter and PLP's Ridge
+logistic regression. Pass the exemption explicitly from `SLearner` through the
+internal outcome-model factory to the adapters, which translate covariate ID
+`999` into the backend-specific representation at fit time. R, glmnet,
+PatientLevelPrediction (PLP), Cyclops, and testthat provide the existing stack.
+
+## Assumptions and scope
+
+- There is no existing user-facing treatment-penalty option. Do not add one:
+  the exemption is mandatory for these supported S-learner backends. Existing
+  constructor signatures and settings objects stay unchanged.
+- Only the treatment **main effect** is exempt. Baseline features and any
+  future treatment interactions remain penalized as before. Interactions are
+  currently warned about and ignored; implementing them is out of scope.
+- Recognize the PLP Ridge implementation produced by the installed PLP 6.7.0
+  `setRidgeRegression()`: `fitFunction = "fitCyclopsModel"`,
+  `settings$modelName = "ridgeLogisticRegression"`, and
+  `param$priorParams$priorType = "normal"`. Do not infer support for other PLP
+  models, including lasso, BAR, or custom models; forward their settings
+  unchanged. Document this limitation rather than claiming all PLP models are
+  exempt. For a Ridge-named but malformed or unsupported Ridge settings shape,
+  fail clearly instead of silently fitting with a penalized treatment.
+- `999` is the package's existing reserved S-learner treatment covariate ID,
+  not a universal signal. A T- or X-learner or a directly used adapter can have
+  a baseline ID `999` and must retain its old penalty behavior.
+- PLP's `includeCovariateIds`, when nonempty, may filter out treatment before
+  fitting. Preserve it exactly; if it excludes `999`, fail the S-learner Ridge
+  fit with a clear error rather than promise an exemption for an absent
+  treatment feature or silently change the feature selection.
+- Fix 3, lambda selection and any simulation-based evaluation, is out of
+  scope. Preserve `lambda.1se`, folds, standardization, model artifacts and
+  all prediction behavior. No claim is made that this change establishes
+  causal validity or guarantees a nonzero treatment effect.
+
+## Language and stack
+
+- **Language:** R >= 4.3.
+- **Existing packages:** R6, glmnet, Matrix, PatientLevelPrediction, Andromeda,
+  rlang, and testthat. No new dependencies.
+- **Conventions:** existing HADES-style `camelCase`, tab indentation, explicit
+  namespaces, `rlang::abort()` for validation, and existing lifecycle logging.
+
+## File layout
+
+```text
+R/
+├── LearnerBoundary.R                       (modify)
+├── OutcomeModelFactory.R                   (modify)
+├── GlmnetOutcomeModel.R                    (modify)
+├── PlpOutcomeModel.R                       (modify)
+└── LearnerSettings.R                       (modify: roxygen documentation)
+man/
+└── createSLearnerSettings.Rd               (modify: generated)
+tests/testthat/
+├── test-outcome-model-factory.R            (modify)
+├── test-glmnet-outcome-model.R             (modify)
+├── test-plp-outcome-model.R                (modify)
+├── test-s-learner.R                        (modify)
+├── test-t-learner.R                        (modify)
+└── test-x-learner.R                        (modify)
+README.md                                   (modify)
+```
+
+The internal adapter constructors and factory gain an optional argument, but
+the public learner API, public settings constructors, `toSparseMatrix()`,
+prediction schema alignment, and model artifact structure remain unchanged.
+
+## Module specs
+
+### `R/LearnerBoundary.R` — Modify
+
+**Responsibility:** Construct the outcome adapter with S-learner-specific
+context; leave T- and X-learner dispatch unchanged.
+
+#### `SLearner$fit(data, outputDirectory)`
+
+- **Arguments:** `data` is an open training `PlceData`; `outputDirectory` is a
+  length-one character path, new or empty, under the existing contract.
+- **Returns:** the fitted `SLearner`, invisibly; errors and state preservation
+  remain as currently implemented.
+- **Change:** after `addTreatmentAsCovariate()`, call
+  `createOutcomeModel(outcomeModelSettings = settings$outcomeModelSettings,
+  treatmentCovariateId = 999)`. Pass the ID as numeric, consistent with the
+  treatment helper. Do not modify the caller's settings or prepared data.
+- **Failure behavior:** adapter validation or backend errors propagate through
+  the existing catch/log/cleanup path; a failed refit retains the prior model.
+  Leave calls from T- and X-learners unchanged so the factory default applies.
+
+### `R/OutcomeModelFactory.R` — Modify
+
+**Responsibility:** Route optional treatment context to the chosen internal
+adapter without putting it into public settings.
+
+#### `createOutcomeModel(outcomeModelSettings, treatmentCovariateId = NULL)`
+
+- **Arguments:** existing classed `OutcomeModelSettings` list;
+  `treatmentCovariateId` is `NULL` or one finite whole-number numeric ID.
+- **Returns:** an unfitted `PlpOutcomeModel` or `GlmnetOutcomeModel` R6 object.
+- **Errors:** preserve settings validation; invalid treatment ID aborts with
+  `treatmentCovariateId must be NULL or one finite whole-number numeric ID.`
+- **Pseudocode:**
+  1. Validate settings and the optional scalar ID without coercing it to a
+     position; reject `NA`, `Inf`, attributes/classes, vectors and fractions.
+  2. Select the adapter as today and pass the ID to its constructor.
+- Add one internal shared ID validator here, reused by both adapter
+  constructors so direct adapter construction is equally safe. `NULL` is
+  accepted and returned unchanged; valid IDs return as plain numeric. It does
+  not require positive IDs because feature-schema validation governs IDs.
+
+### `R/GlmnetOutcomeModel.R` — Modify
+
+**Responsibility:** Convert the explicit ID to a per-column penalty vector for
+both native glmnet fit paths.
+
+#### `GlmnetOutcomeModel$new(outcomeModelSettings, treatmentCovariateId = NULL)`
+
+- **Arguments/returns:** existing glmnet settings list and optional validated
+  numeric ID; returns an unfitted R6 adapter.
+- Store the validated ID in a new private field; preserve `getSettings()` and
+  do not alter the user's settings.
+
+#### `GlmnetOutcomeModel$fit(data, population, outputDirectory, response = NULL)`
+
+- **Arguments/returns/errors:** existing contract unchanged. `response` remains
+  `NULL` for binary or a keyed `data.frame` for Gaussian fits.
+- **Pseudocode:**
+  1. Build sparse `x`, capture features, and name columns as today. The mapping
+     is `sparseData$covariateMap`: numeric `covariateId`, integer `columnId`,
+     where `columnId` addresses the actual `x` column.
+  2. If the private ID is `NULL`, retain the old backend calls without a
+     `penalty.factor` argument. In particular, never infer an exemption merely
+     because `999` occurs in a schema.
+  3. Otherwise find the ID in `covariateMap$covariateId`, verify exactly one
+     matching row and that its `columnId` is a valid column of `x`. Abort with
+     `treatmentCovariateId must identify exactly one fitted feature.` if not.
+     Create a numeric vector of length `ncol(x)` filled with `1`; set the
+     matched column to `0`. No densification or column reordering.
+  4. Pass that exact vector as `penalty.factor` to **both** `glmnet::glmnet()`
+     for explicit lambda and `glmnet::cv.glmnet()` for cross-validation.
+     Keep all other arguments and `lambda.1se` selection unchanged.
+  5. Continue saving and publishing fitted state only after the backend and save
+     succeed, exactly as today. Do not change the `model.rds` list fields.
+
+glmnet internally rescales penalty factors to sum to the number of variables;
+the submitted baseline factors are uniformly `1`, not a guarantee of identical
+effective scaling to the previously all-penalized model. Document this
+distinction; do not compensate by adjusting lambda.
+
+### `R/PlpOutcomeModel.R` — Modify
+
+**Responsibility:** Make a fit-local Ridge settings copy with treatment added to
+the Cyclops prior exclusions, without changing user-owned settings.
+
+#### `PlpOutcomeModel$new(outcomeModelSettings, treatmentCovariateId = NULL)`
+
+- **Arguments/returns:** existing PLP settings list and optional validated
+  numeric ID; returns an unfitted R6 adapter. Store the ID privately;
+  `getSettings()` returns the original settings unchanged.
+
+#### `preparePlpTreatmentSettings(modelSettings, treatmentCovariateId)`
+
+- **Internal helper.** `modelSettings`: classed PLP `modelSettings` list;
+  `treatmentCovariateId`: `NULL` or validated numeric scalar.
+- **Returns:** the original settings unchanged when the ID is `NULL` or the
+  model is not PLP Ridge; otherwise a class- and attribute-preserving copy whose
+  only changed field is `param$priorParams$exclude`.
+- **Errors:** when a Ridge-named S-learner model does not have the recognized
+  fit function, normal prior, list-shaped `param` and `priorParams`, or has an
+  invalid `exclude`, abort with `Unsupported PLP Ridge settings for treatment
+  exemption.` Accept `exclude = NULL` or an atomic numeric, integer, or
+  character vector without missing values, matching Cyclops' accepted types.
+  Reject malformed `includeCovariateIds` and a nonempty selection that omits
+  `999` with `PLP Ridge includeCovariateIds must include the treatment
+  covariate.` Compare IDs as character strings so numeric and character IDs
+  work. The selection field may be `NULL` or an empty atomic vector.
+- **Pseudocode:**
+  1. Return the original value immediately when ID is `NULL`. For a model
+     whose `settings$modelName` is not exactly `ridgeLogisticRegression`, also
+     return it unchanged, including opaque PLP settings.
+  2. Validate the recognized Ridge shape and exclusion/selection values before
+     any backend call. If a nonempty inclusion list does not contain the ID,
+     abort. Never append treatment to that list.
+  3. If exclusion already contains the ID by character comparison, return the
+     unchanged settings. Otherwise append the ID once to a local copy of
+     `param$priorParams$exclude`, preserving existing order and values. For a
+     character exclusion use `as.character(treatmentCovariateId)`; for numeric
+     or `NULL` use the numeric ID. Preserve all other fields and attributes.
+  4. Return the copy; never edit `private$settings`.
+
+#### `PlpOutcomeModel$fit(data, population, outputDirectory)`
+
+- **Arguments/returns/errors:** existing PLP fit contract unchanged except for
+  the explicit validation errors above.
+- Before splitting or calling `PatientLevelPrediction::fitPlp()`, if a
+  treatment ID was requested, verify it occurs exactly once in the captured
+  fitted schema; otherwise abort with the same missing-feature error as glmnet.
+  Prepare the local model settings using the helper and pass that local value
+  as `fitPlp(modelSettings = ...)`; preserve hyperparameter settings, split,
+  model saving, fitted-state publication and cleanup. Unsupported non-Ridge
+  models receive the original settings unchanged.
+- PLP 6.7.0 forwards `param$priorParams` to `Cyclops::createPrior()`; the
+  constructor's `noShrinkage` argument maps to `exclude`. The fitted PLP
+  artifact may consequently contain the effective modified model settings,
+  while the caller's settings and adapter `getSettings()` remain original.
+
+### `R/LearnerSettings.R`, `man/createSLearnerSettings.Rd`, and `README.md` — Modify
+
+**Responsibility:** Explain the observable default and its limits.
+
+- Update `createSLearnerSettings()` roxygen details and regenerate its Rd file.
+  State that native glmnet S-learner fits exempt treatment ID `999` in both
+  explicit and cross-validated fits; recognized PLP Ridge fits add it to
+  `noShrinkage` without altering caller settings. Other PLP models are passed
+  through without this guarantee; T/X learners are unchanged.
+- Explain the PLP inclusion-list requirement, baseline factor behavior and
+  glmnet's internal rescaling, no opt-in/out, and that treatment may still
+  have a zero estimate. Do not promise protection against confounding or other
+  sources of bias.
+- Add the same concise scope to the README's learner/model guidance; keep the
+  existing lambda selection description accurate.
+
+### Tests — Modify
+
+**Responsibility:** Check actual calls, data flow, backend behavior, and
+regressions rather than only testing a helper.
+
+- `test-outcome-model-factory.R`: test default `NULL` and valid ID dispatch for
+  both adapters; reject malformed IDs through the factory and direct adapter
+  constructors. Update test doubles to accept the optional argument where
+  needed.
+- `test-glmnet-outcome-model.R`: wrap the real `glmnet::glmnet` and
+  `glmnet::cv.glmnet` using the existing `local_mocked_bindings` pattern.
+  Capture each outer call separately: CV internally calls glmnet, so do not
+  confuse those inner calls with the direct fit. Run real S-learner fits for
+  explicit lambda and CV with baseline IDs both below and above `999` and a
+  deliberately shuffled reference. Assert `x` column IDs map to factor `0`
+  exactly for `999`, and `1` for every other column. Check sparse class, other
+  arguments, selected lambda and artifact schema. Separately test direct
+  adapters with `NULL` and baseline `999` have no penalty argument, plus
+  requested ID missing from the fit schema fails before backend invocation.
+  Account for the existing minimum of two features and CV class-size rules.
+- `test-plp-outcome-model.R`: use `PatientLevelPrediction::setRidgeRegression()`
+  with a fixed seed and explicit settings; capture `fitPlp()` arguments using
+  existing mocks. Test default exclusion `c(0)`, custom numeric and character
+  exclusions, already-present `999`, and empty/NULL exclusions. Assert the
+  only change is the appended ID, no duplicates, and original settings,
+  attributes, hyperparameters and `getSettings()` are unchanged. Test valid
+  inclusion with `999`, rejection when it is omitted, malformed recognized
+  Ridge shape, and missing treatment schema; backend must not be called on
+  error. Test lasso and opaque non-Ridge settings are forwarded identically.
+  Exercise at least one real PLP Ridge/Cyclops fit with treatment included and
+  assert its fitted model design records the effective exclusions; do not treat
+  a mocked `fitPlp()` assertion as proof the real integration fits.
+- `test-s-learner.R`: fit a deterministic, non-separated binary dataset with
+  variation in both treatment arms and a real glmnet model at a positive
+  explicit lambda. Assert the fitted coefficient named `999` is nonzero and
+  the counterfactual risks differ for the same ordered rows; verify
+  `plce = mu0 - mu1`, valid probabilities, and unchanged caller data. Also
+  check S-learner dispatch supplies the treatment ID to each backend; update
+  factory test doubles for the optional argument.
+- `test-t-learner.R` and `test-x-learner.R`: use backend-call capture or factory
+  spies to verify their outcome adapters receive the default `NULL`, including
+  a baseline covariate `999`; no special glmnet factor or PLP Ridge exclusion
+  is introduced. Preserve existing arm and prediction assertions.
+- Test failure/refit behavior and temporary-store cleanup through existing
+  suites. Test resources use existing `withr::defer()` cleanup conventions.
+
+## Data flow
+
+```text
+SLearner$fit
+  -> addTreatmentAsCovariate: private PlceData copy with feature ID 999
+  -> createOutcomeModel(settings, treatmentCovariateId = 999)
+  -> glmnet: covariateMap -> column-aligned penalty.factor -> glmnet / cv.glmnet
+     OR PLP Ridge: local modelSettings copy -> priorParams$exclude -> fitPlp
+  -> existing model artifact and counterfactual prediction paths
+
+T/X learner -> createOutcomeModel(settings, default NULL) -> existing behavior
+```
+
+## Execution checklist
+
+1. [ ] Add and test the internal optional treatment-ID validator; extend the
+   factory and both adapter constructors with a default `NULL` ID.
+2. [ ] Pass `999` only from `SLearner$fit()`; update affected test doubles.
+3. [ ] Build the glmnet factor from `covariateMap` and forward it to both fit
+   paths only when the explicit ID is present.
+4. [ ] Add the PLP Ridge settings-copy helper, shape/inclusion validation and
+   fitted-feature check; pass its result to `fitPlp()`.
+5. [ ] Add backend-spy tests for explicit and CV glmnet, shuffled IDs, missing
+   treatment and direct-adapter unchanged behavior.
+6. [ ] Add PLP Ridge settings-preservation, malformed/inclusion and non-Ridge
+   tests, plus a real Ridge/Cyclops integration fit.
+7. [ ] Add the nonzero-coefficient S-learner counterfactual regression and
+   T/X baseline-ID-999 isolation tests.
+8. [ ] Update roxygen and README; run `devtools::document()` and verify the
+   generated `man/createSLearnerSettings.Rd` and any namespace diff.
+9. [ ] Run the focused test files and `devtools::test()`; run
+   `devtools::check()` when the local dependency environment permits. Record
+   any unavailable integration dependencies or failures rather than silently
+   skipping verification.

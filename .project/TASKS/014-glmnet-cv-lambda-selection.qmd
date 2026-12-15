@@ -1,0 +1,388 @@
+---
+title: "Code implementation plan: glmnet CV lambda selection"
+format: gfm
+---
+
+# Code Implementation Plan
+
+## Overview
+
+Implement fix 3 in `fixes.qmd`: let callers choose the glmnet CV rule instead
+of always predicting at `lambda.1se`. Validate the choice in the shared
+outcome-model settings, resolve it in the existing R6 glmnet adapter, and
+record the selector and numeric penalty in `model.rds`. Compare both rules
+with and without the existing S-learner treatment exemption on identical
+held-out synthetic cohorts before documenting the default decision.
+
+## Assumptions
+
+- Name the trailing constructor argument `lambdaSelection`. Accept exactly
+  `"lambda.1se"` and `"lambda.min"`. Validate it even when a fixed `lambda` is
+  supplied, but apply it only to CV fits. The constructor's compatibility
+  default is `"lambda.1se"`; review it against the benchmark before sign-off.
+- An otherwise valid legacy glmnet settings list that lacks the field uses
+  `"lambda.1se"` permanently. An explicitly present `NULL` is invalid.
+  Normalize missing legacy metadata only in the fit-local settings copy;
+  leave the caller's object and `getSettings()` unchanged.
+- The reported 33-feature diabetes simulation is not in this checkout. Use a
+  self-contained synthetic benchmark with 33 fitted columns and known risks.
+  Record that it is a separate experiment. Production S-learner fits continue
+  to exempt treatment; use the existing internal adapter option to create the
+  penalized benchmark control.
+
+## Language and Stack
+
+- **Language:** R >= 4.3.
+- **Existing packages:** R6, glmnet, Matrix, rlang, withr, Andromeda,
+  FeatureExtraction, testthat, and roxygen2. No new package dependencies.
+- **Style:** HADES `camelCase`, tab indentation, qualified external calls,
+  named arguments, and `rlang::abort()` for validation. Keep the existing
+  classed-list settings and sparse-matrix representation.
+
+## File Layout
+
+```text
+project-root/
+├── R/
+│   ├── LearnerSettings.R                      (modify)
+│   └── GlmnetOutcomeModel.R                   (modify)
+├── man/
+│   ├── createGlmnetOutcomeModelSettings.Rd    (modify: generated)
+│   └── createSLearnerSettings.Rd              (modify: generated)
+├── tests/testthat/
+│   ├── test-learner-settings.R                (modify)
+│   └── test-glmnet-outcome-model.R            (modify)
+├── extras/
+│   └── evaluateGlmnetCvSelection.R            (new)
+├── .project/validation/
+│   └── glmnet-cv-selection.md                 (new: benchmark results and decision)
+├── .Rbuildignore                             (modify: exclude the benchmark script)
+└── README.md                                 (modify)
+```
+
+The shared settings allow the selector for both binary and continuous glmnet
+outcome specifications. S-, T-, and X-learner routing already passes these
+specifications through, including independent T/X outcome-arm settings. The
+separate X-learner linear-regression meta-model constructor keeps its existing
+API and behavior. PLP, explicit penalties, tuning folds, and treatment
+penalty policy require no changes.
+
+## Module Specs
+
+### `R/LearnerSettings.R` — Modify
+
+**Responsibility:** Construct and validate the selector at the same boundaries
+as the rest of the glmnet specification.
+
+#### `createGlmnetOutcomeModelSettings(outcomeType = c("binary", "continuous"), alpha = 1, lambda = NULL, nfolds = 10L, seed = 1L, lambdaSelection = "lambda.1se")` — Exported
+
+- **Args:**
+  - `outcomeType` (`character` scalar when supplied): `"binary"` or
+    `"continuous"`; omission resolves to `"binary"` as today.
+  - `alpha` (`numeric` scalar): mixing parameter in `[0, 1]`; `0` is Ridge.
+  - `lambda` (`numeric` scalar or `NULL`): finite positive fixed penalty or
+    `NULL` for CV.
+  - `nfolds` (`integer` or whole-valued `numeric` scalar): from 3 through
+    `.Machine$integer.max`.
+  - `seed` (`integer` or whole-valued `numeric` scalar): from 0 through
+    `.Machine$integer.max`.
+  - `lambdaSelection` (`character` scalar): exact CV rule name.
+- **Returns:** `list` with classes `c("GlmnetOutcomeModelSettings",
+  "OutcomeModelSettings")`. Append `lambdaSelection` after the existing
+  `backend`, `outcomeType`, `alpha`, `lambda`, `nfolds`, and `seed` fields.
+  Preserve integer normalization of folds and seed.
+- **Errors:** preserve existing errors; invalid selector aborts with
+  `outcomeModelSettings$lambdaSelection must be "lambda.1se" or "lambda.min".`
+- Construct the field using a named `list()` element, so an explicit `NULL`
+  reaches validation. Append the formal argument to preserve the original
+  five positional arguments. Keep `alpha = 1`; the reported Ridge example
+  explicitly overrides it.
+
+#### `validateOutcomeModelSettings(settings, argumentName = "outcomeModelSettings")` — Internal
+
+- **Args:** `settings` (classed outcome-model `list`), `argumentName`
+  (`character` scalar) for nested validation messages.
+- **Returns:** the original settings `list`, invisibly.
+- **Errors:** preserve existing required-field, class, duplicate-name,
+  backend, and numeric validation. Prefix the selector error above with
+  `argumentName` so malformed T/X arm settings identify the relevant arm.
+- **Pseudocode:**
+  1. Keep the existing required field lists. In the glmnet branch, check
+     exact field presence using `names(settings)`; absence is legal.
+  2. If present, use exact `[[` extraction. Require a plain, nonmissing
+     length-one character vector with no attributes and membership in the
+     two exact names. Reject partial names, case variants, factors, arrays,
+     named values, empty vectors and `NULL`; never coerce or partially match.
+  3. Apply this validation equally to CV and fixed settings. Leave the PLP
+     branch and validation return contract unchanged.
+
+Document both glmnet rules in the constructor roxygen. In
+`createSLearnerSettings()` details, replace “lambda selection is unchanged”
+with a reference to `lambdaSelection`, clarifying that treatment exemption
+applies independently of the choice.
+
+### `R/GlmnetOutcomeModel.R` — Modify
+
+**Responsibility:** Read the chosen scalar from the raw CV fit and use it
+consistently for artifacts and prediction.
+
+#### `GlmnetOutcomeModel$fit(data, population, outputDirectory, response = NULL)` — Internal R6 method
+
+- **Args:** `data` (open learner-prepared `PlceData`); `population`
+  (`data.frame`, ordered unique numeric `rowId` and existing binary
+  training columns when needed); `outputDirectory` (`character` scalar,
+  new or empty directory); `response` (`NULL` for binary, or `data.frame`
+  with numeric `rowId` and `value` for Gaussian).
+- **Returns:** the raw `glmnet` or `cv.glmnet` fit (classed `list`), as today.
+- **Errors:** reuse `glmnet fitting did not return a valid model and selected
+  lambda.` for a missing or invalid chosen value. A malformed CV result
+  must not cause a fallback to the other selector. Preserve existing
+  fit/error logging and failed-refit behavior.
+- **Pseudocode:**
+  1. Copy `private$settings` into the existing fit-local `settings`. If the
+     exact field is absent, set `settings[["lambdaSelection"]]` to the
+     historical literal `"lambda.1se"`. Constructor and shared validation
+     already reject invalid fields; do not mutate `private$settings`.
+  2. In the CV branch, call `glmnet::cv.glmnet()` once with the existing
+     deterministic `foldid`, `nfolds`, `type.measure = "deviance"`,
+     `standardize = TRUE`, family, alpha, and optional `penalty.factor`.
+     Check that the result inherits from `cv.glmnet`, then resolve
+     `selectedLambda` via
+     `fittedModel[[settings[["lambdaSelection"]]]]` (exact extraction).
+     Do not pass a selector as a backend argument or fit a second model.
+  3. For fixed lambda, retain the direct `glmnet::glmnet()` call and the exact
+     configured positive numeric `lambda`. Do not create CV folds or read
+     selector fields from the raw fit.
+  4. Confirm the direct fit inherits from `glmnet` when applicable. Validate
+     the chosen penalty as a finite, positive real scalar before saving.
+     Save the existing artifact list,
+     then assign its numeric penalty to `private$selectedLambda` alongside
+     the other fitted fields. Do not publish state if fitting, validation,
+     or saving fails. Preserve `stats::predict(..., s = private$selectedLambda,
+     type = "response")`; the raw `getModel()` result remains unchanged.
+
+**Artifact contract:** keep top-level fields `model` (raw backend `list`),
+`selectedLambda` (positive `numeric` scalar), `outcomeType` (`character`),
+`featureSchema` (existing `list`), and `settings` (classed glmnet `list`).
+`settings$lambdaSelection` records the configured CV rule, including the
+resolved legacy rule. For fixed fits `settings$lambda` is non-`NULL`, so
+the recorded rule was unused. If a reader is added later, use the stored
+`selectedLambda` for prediction, and interpret missing selector metadata
+on old CV artifacts as one-SE. A loader or artifact migration is out of scope.
+
+### `tests/testthat/test-learner-settings.R` — Modify
+
+**Responsibility:** Verify constructor and mutable settings compatibility.
+
+- Update the expected default list; check that each explicit selector
+  round-trips, including `lambda.min` as the sixth positional argument.
+- Extend the malformed field table using `list(NULL, character(), NA_character_,
+  "", "lambda.m", "Lambda.min", c("lambda.min", "lambda.1se"), 1, TRUE,
+  factor("lambda.min"), matrix("lambda.min"), c(rule = "lambda.min"))`.
+  Confirm an invalid selector is rejected for a positive `lambda` as well.
+- Keep the missing-required-field test for existing required fields. Test
+  a removed `lambdaSelection` separately as valid legacy settings; test an
+  explicit `NULL` by assigning with single-bracket list replacement, which
+  preserves field presence. Verify a mutated invalid selection is rejected
+  by a learner settings validator with the nested argument name.
+
+### `tests/testthat/test-glmnet-outcome-model.R` — Modify
+
+**Responsibility:** Exercise the numerical selection in real fits, artifacts,
+and prediction through the normal entry points.
+
+- Extend `makeGlmnetFixture()`-based binary and Gaussian real-fit coverage:
+  exercise both CV selectors and fixed lambda with `lambda.min` configured.
+  Compare the saved number to the named CV field or exact fixed value;
+  compare ordered adapter predictions to `stats::predict()` with that
+  **numeric** `s`. Preserve fit/predict, reproducibility, RNG, sparse
+  matrix and feature alignment assertions. Include a deterministic fixture
+  with unequal candidate penalties and at least one unequal prediction;
+  calibrate fixture data if necessary. Otherwise an implementation that
+  always predicts at the same candidate could pass.
+- Use the existing backend recorder or `local_mocked_bindings()` pattern to
+  check one outer CV call per fit, identical folds and fitting arguments
+  across selectors, no selector forwarded, and zero CV calls for a fixed
+  fit (use `nfolds` larger than a class size to detect accidental fold
+  construction). Keep default S-learner penalty assertions and add a real
+  public S-learner fit at `lambda.min`, verifying artifact, ordered
+  counterfactual risks against the raw fit at that numeric `s`, and
+  `plce = mu0 - mu1`.
+- Drop the field from a classed legacy settings fixture. Fit it and compare
+  artifacts and predictions with an explicit one-SE fit; the new artifact
+  records one-SE, while the input list and adapter `getSettings()` still
+  lack the field.
+- After a successful CV fit, wrap the real backend and remove the configured
+  candidate (or set it to `NA`, `Inf`, zero, or a nonscalar) while keeping
+  the other candidate valid. Verify an error, no `model.rds` in the fresh
+  refit directory, and unchanged prior predictions and fitted status. Reuse
+  existing `withr` cleanup for stores and output paths.
+
+### `extras/evaluateGlmnetCvSelection.R` — New
+
+**Responsibility:** Reproduce the controlled comparison outside the package
+and test suite; require no CDM access or additional package dependencies.
+
+**Entry point:** from the repository root in the active `renv`, run
+`Rscript extras/evaluateGlmnetCvSelection.R /path/to/metrics.csv`. Accept one
+character output path with an existing parent directory and refuse to
+overwrite an existing file. Load the source via `devtools::load_all()`, then
+call `evaluateGlmnetCvSelection(outputFile)`. This script-local function takes
+a `character` scalar and returns the replicate metrics `data.frame`
+invisibly. Abort on any failed fit or invariant with its scenario, replicate
+and cell identified. Use `on.exit()` within each replicate's scope to close
+its Andromeda stores and remove its temporary fit directories. Write the CSV
+only after all cells succeed; print the paired summary and R/glmnet versions.
+
+**Simulation design:**
+
+1. Use 30 replicates per scenario, 2,000 training rows (400 in the weak-effect
+   scenario) and 4,000 held-out rows per replicate. Independently generate the two cohorts using
+   `withr::with_seed()` with train seed `10000L * scenarioIndex + 2L * replicate`
+   and test seed one higher. Use disjoint numeric subject and row IDs and
+   one episode per subject. Use CV seed `50000L + replicate`, 10 folds,
+   `alpha = 0`, and `lambda = NULL` in all four fits.
+2. Independently sample 32 binary features: probabilities of `X1`, `X2`, and
+   `X3` are `0.3`, `0.2`, and `0.1`; use `0.05` for `X4`–`X32`. Use the
+   baseline log odds `eta = -2 + 0.9*X1 - 0.6*X2 + 0.5*X3`. The columns below
+   give the treatment probability `e` and the log-odds change `tau`, in seed
+   order. `mu0True = plogis(eta)`, `mu1True = plogis(eta + tau)`. Draw binary
+   `treatment` from `e` and binary `outcome` from its factual risk; retain
+   both true risks independently of those draws.
+
+   | Scenario | e | tau |
+   |---|---|---|
+   | Randomized, main effect | `0.5` | `-0.7` |
+   | Confounded, main effect | `plogis(-0.3 + 1.1*X1 - 0.8*X2 + 0.5*X3)` | `-0.7` |
+   | Confounded, effect modification | same measured propensity | `-0.45 + 1.1*X1 - 0.8*X2` |
+   | Confounded, null | same measured propensity | `0` |
+   | Randomized, weak effect | `0.5` | `-0.35` |
+
+   The effect-modification scenario stresses a known specification limit:
+   the current S-learner does not fit treatment interactions.
+3. Use `FeatureExtraction::createEmptyCovariateData()` and `newPlceData()`
+   with the schemas used by `makeGlmnetFixture()`; keep the script
+   independent of test files. Store ones only, with identical full
+   references in both splits (baseline IDs `101:132`, one baseline analysis,
+   `isBinary = "Y"`, `missingMeansZero = "Y"`). Use integer treatment, cohort
+   IDs `10`/`20`, outcome ID `30`, follow-up through day 31, a 14-day risk
+   window and day-5 events. Keep oracle columns outside `PlceData` in a
+   `data.frame` keyed by held-out `rowId`.
+4. Prepare training and held-out treatment features with
+   `addTreatmentAsCovariate()`. Derive the training population once; create
+   held-out comparator and target stores once with `setTreatment()`. For
+   each selector, call the same internal adapter factory twice:
+   `treatmentCovariateId = NULL` (all penalized) or `999` (only treatment
+   exempt). Fit each adapter to the same ordered training population in
+   its own empty directory. Score both counterfactual versions of the same
+   held-out rows using the adapter's prediction method. Compare to the real
+   public S-learner for one exempt cell to verify matching predictions.
+   Assert identical fold IDs by construction across the four cells, and
+   identical CV paths (lambda grid, CV means, and standard errors) across
+   selectors within each penalty condition. Do not expect paths to match
+   across penalty conditions: glmnet rescales penalty factors internally.
+
+**Scoring:** Align estimates and truths by `rowId`, with one prediction per
+held-out row. Use `plceHat = mu0Hat - mu1Hat`, `plceTrue = mu0True - mu1True`;
+for factual metrics select the risk corresponding to observed treatment.
+Report one CSV row per scenario, replicate, `treatmentPenalized` (`logical`)
+and `lambdaSelection` (`character`). Include replicate and seeds (`integer`)
+and these `numeric` columns:
+
+- `selectedLambda`, `treatmentCoefficient` (the raw CV fit's coefficient for
+  ID `999` at that penalty), `meanAbsPlce` and `sdPlce`. These diagnose
+  shrinkage even when correlation is undefined.
+- `plceBias = mean(plceHat - plceTrue)`, `plceRmse`, and `plceCorrelation`
+  (Pearson; `NA_real_` when either SD is at most `1e-12`; report the
+  count of defined correlations, not a zero substitute).
+- `mu0Rmse` and `mu1Rmse` against the known risks. For `mu0CalibrationError`
+  and `mu1CalibrationError`, bin the corresponding predicted risk into
+  ten equal-width probability bins, include 1 in the final bin, and take
+  the row-weighted mean absolute difference between the bin-mean predicted
+  and oracle risks across nonempty bins.
+- `factualBrier = mean((pHat - outcome)^2)` and `factualLogLoss` using
+  probabilities clipped to `[1e-15, 1 - 1e-15]` only for the log loss.
+  Compute `factualCalibrationError` as above using observed outcomes in
+  place of the oracle risks.
+
+The paired summary reports scenario means and differences with 95%
+Monte Carlo intervals across the 30 replicate-level pairs (mean paired
+difference ± t critical value × its standard error). Compare `lambda.min`
+minus `lambda.1se` within each penalty condition and exempt minus penalized
+within each selector. For correlation contrasts use only pairs with both
+correlations defined and report the pair count; omit the interval if fewer
+than two pairs are defined. Never use held-out outcomes for tuning or discard
+a replicate from other summaries because its correlation is undefined.
+
+### `.project/validation/glmnet-cv-selection.md` — New
+
+**Responsibility:** Record the reproducible command, versions, seeds/design,
+paired results, and the default decision after running the benchmark.
+
+- Evaluate the selector primarily in the treatment-exempt condition used
+  by the current S-learner; use the penalized condition to show whether the
+  selector and exemption interact. Discuss the null, effect modification,
+  and any changes in CATE error, calibration or factual error. Correlation
+  can be high for shrunken predictions and is not sufficient evidence.
+- Retain `lambda.1se` as the package-wide default in this task. If the
+  benchmark favors `lambda.min` for Ridge S-learners, document where it
+  improved error and calibration and where it did not. This benchmark
+  covers one backend/learner/alpha regime; a switch of the shared default
+  requires separate evidence for the other consumers (including lasso,
+  separate-arm models and continuous fits). Report the actual results
+  supporting retention or opt-in use; do not claim a causal-performance
+  improvement from a default, an exemption, or the simulation alone.
+
+### `man/createGlmnetOutcomeModelSettings.Rd`, `man/createSLearnerSettings.Rd`, and `README.md` — Modify
+
+**Responsibility:** Explain and demonstrate the CV API and artifact semantics.
+
+- Regenerate the two Rd topics from roxygen. `lambda.min` minimizes mean
+  CV error; `lambda.1se` is the largest lambda within one standard error of
+  the minimum. Both use the existing outcome-model CV loss. Neither
+  selects directly for CATE error.
+- In the README, show a named `lambdaSelection = "lambda.min"` opt-in,
+  identify the default, and explain the fixed-lambda bypass and the
+  difference between configured `settings$lambdaSelection` and numeric
+  `selectedLambda` in `model.rds`. Update the treatment-exemption paragraph
+  to say it is independent of the selector. Link the benchmark summary.
+
+### `.Rbuildignore` — Modify
+
+**Responsibility:** Keep the developer-only script out of the source package.
+
+- Add `^extras/evaluateGlmnetCvSelection\.R$`. The results note is already
+  covered by the existing `.project` exclusion.
+
+## Data Flow
+
+```text
+createGlmnetOutcomeModelSettings → classed list with lambdaSelection
+  → learner settings and createOutcomeModel → existing GlmnetOutcomeModel
+  → one CV fit and named lambda lookup, or direct fixed-lambda fit
+  → model.rds (configured rule + numeric penalty) and private selectedLambda
+  → existing predict(s = selectedLambda) → ordered risks and PLCE
+
+extras benchmark → paired training/holdout cohorts → same glmnet adapter
+  → held-out metrics in each selector × treatment-penalty cell
+  → paired results and default decision
+```
+
+## Execution Checklist
+
+1. [ ] Append the constructor argument and add optional-field validation.
+2. [ ] Update settings tests for accepted selectors, invalid values, fixed
+   lambda, mutable nested settings, and legacy absence.
+3. [ ] Resolve the selector inside the adapter's CV branch and record the
+   fit-local settings in the existing artifact.
+4. [ ] Verify real binary and Gaussian CV predictions and fixed-lambda
+   bypass; add legacy artifact, invalid CV result/refit, and public
+   S-learner regressions.
+5. [ ] Add the development benchmark and `.Rbuildignore` entry. Run it,
+   check the paired design and metric completeness, and write the observed
+   results and default decision under `.project/validation/`.
+6. [ ] Update README and roxygen; run `devtools::document()` and verify the
+   generated help and unchanged `NAMESPACE`.
+7. [ ] Run the focused learner settings, glmnet, S-, T-, X-learner, and
+   meta-model tests; run the full `devtools::test()` and `devtools::check()`
+   in the project environment. Report unavailable dependencies or checks.

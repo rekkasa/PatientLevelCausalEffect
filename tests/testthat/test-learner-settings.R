@@ -42,14 +42,31 @@ testthat::test_that(
 			expected = structure(
 				.Data = list(
 					backend = "glmnet", outcomeType = "binary", alpha = 1,
-					lambda = NULL, nfolds = 10L, seed = 1L
+					lambda = NULL, nfolds = 10L, seed = 1L,
+					lambdaSelection = "lambda.1se"
 				),
 				class = c("GlmnetOutcomeModelSettings", "OutcomeModelSettings")
 			)
 		)
+		for (lambdaSelection in c("lambda.1se", "lambda.min")) {
+			selected <- createGlmnetOutcomeModelSettings(
+				lambdaSelection = lambdaSelection
+			)
+			testthat::expect_identical(
+				object = selected$lambdaSelection,
+				expected = lambdaSelection
+			)
+		}
 		testthat::expect_identical(
 			object = createGlmnetOutcomeModelSettings(
-				outcomeType = "continuous", alpha = 0, lambda = 0.1, nfolds = 3, seed = 0
+				"binary", 1, NULL, 10L, 1L, "lambda.min"
+			)$lambdaSelection,
+			expected = "lambda.min"
+		)
+		testthat::expect_identical(
+			object = createGlmnetOutcomeModelSettings(
+				outcomeType = "continuous", alpha = 0, lambda = 0.1, nfolds = 3,
+				seed = 0, lambdaSelection = "lambda.min"
 			)$outcomeType,
 			expected = "continuous"
 		)
@@ -58,17 +75,28 @@ testthat::test_that(
 			alpha = list(NULL, NA_real_, Inf, -0.1, 1.1, c(0, 1), "1", matrix(1), 1i),
 			lambda = list(NA_real_, Inf, 0, -1, numeric(), c(0.1, 0.2), "1"),
 			nfolds = list(NULL, NA_real_, Inf, 2, 3.5, .Machine$integer.max + 1, "3"),
-			seed = list(NULL, NA_real_, Inf, -1, 1.5, .Machine$integer.max + 1, "1")
+			seed = list(NULL, NA_real_, Inf, -1, 1.5, .Machine$integer.max + 1, "1"),
+			lambdaSelection = list(
+				NULL, character(), NA_character_, "", "lambda.m", "Lambda.min",
+				c("lambda.min", "lambda.1se"), 1, TRUE, factor("lambda.min"),
+				matrix("lambda.min"), c(rule = "lambda.min")
+			)
 		)
 		for (field in names(invalidFields)) {
 			for (value in invalidFields[[field]]) {
-				arguments <- setNames(list(value), field)
+				arguments <- stats::setNames(list(value), field)
 				testthat::expect_error(
 					object = do.call(what = createGlmnetOutcomeModelSettings, args = arguments),
 					regexp = field
 				)
 			}
 		}
+		testthat::expect_error(
+			object = createGlmnetOutcomeModelSettings(
+				lambda = 0.1, lambdaSelection = "lambda.m"
+			),
+			regexp = "lambdaSelection must be \"lambda.1se\" or \"lambda.min\""
+		)
 	}
 )
 
@@ -105,7 +133,12 @@ testthat::test_that(
 			createGlmnetOutcomeModelSettings()
 		)
 		for (settings in specifications) {
-			for (field in names(settings)) {
+			requiredFields <- if (inherits(x = settings, what = "PlpOutcomeModelSettings")) {
+				names(settings)
+			} else {
+				setdiff(x = names(settings), y = "lambdaSelection")
+			}
+			for (field in requiredFields) {
 				malformed <- settings
 				malformed[[field]] <- NULL
 				testthat::expect_error(
@@ -137,6 +170,64 @@ testthat::test_that(
 				regexp = "OutcomeModelSettings"
 			)
 		}
+	}
+)
+
+testthat::test_that(
+	desc = "glmnet settings preserve legacy absence and reject mutable invalid selectors",
+	code = {
+		settings <- createGlmnetOutcomeModelSettings()
+		legacy <- settings
+		legacy$lambdaSelection <- NULL
+		testthat::expect_false(object = "lambdaSelection" %in% names(legacy))
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = legacy),
+			expected = legacy
+		)
+		explicitNull <- settings
+		explicitNull["lambdaSelection"] <- list(NULL)
+		testthat::expect_true(object = "lambdaSelection" %in% names(explicitNull))
+		testthat::expect_null(object = explicitNull[["lambdaSelection"]])
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::validateOutcomeModelSettings(
+				settings = explicitNull
+			),
+			regexp = "outcomeModelSettings\\$lambdaSelection must be \"lambda\\.1se\" or \"lambda\\.min\"\\."
+		)
+
+		mutated <- settings
+		mutated$lambdaSelection <- "lambda.m"
+		testthat::expect_error(
+			object = createSLearnerSettings(
+				outcomeId = 30L, outcomeModelSettings = mutated
+			),
+			regexp = "outcomeModelSettings\\$lambdaSelection"
+		)
+		testthat::expect_error(
+			object = createTLearnerSettings(
+				outcomeId = 30L, targetOutcomeModelSettings = mutated,
+				comparatorOutcomeModelSettings = settings
+			),
+			regexp = "targetOutcomeModelSettings\\$lambdaSelection"
+		)
+		testthat::expect_error(
+			object = createTLearnerSettings(
+				outcomeId = 30L, targetOutcomeModelSettings = settings,
+				comparatorOutcomeModelSettings = mutated
+			),
+			regexp = "comparatorOutcomeModelSettings\\$lambdaSelection"
+		)
+		testthat::expect_error(
+			object = createXLearnerSettings(
+				outcomeId = 30L,
+				targetOutcomeModelSettings = settings,
+				comparatorOutcomeModelSettings = settings,
+				weightsModelSettings = mutated,
+				targetMetaModelSettings = createLinearRegressionMetaModelSettings(),
+				comparatorMetaModelSettings = createLinearRegressionMetaModelSettings()
+			),
+			regexp = "weightsModelSettings\\$lambdaSelection"
+		)
 	}
 )
 

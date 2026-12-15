@@ -93,14 +93,17 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 	originalCovariates <- PatientLevelCausalEffect:::collectTable(fixture$data$covariates)
 	originalRef <- PatientLevelCausalEffect:::collectTable(fixture$data$covariateRef)
 	for (outcomeType in c("binary", "continuous")) {
-		for (useCv in c(FALSE, TRUE)) {
+		cvFits <- list()
+		for (configuration in list(
+			list(lambda = NULL, lambdaSelection = "lambda.1se"),
+			list(lambda = NULL, lambdaSelection = "lambda.min"),
+			list(lambda = 0.02, lambdaSelection = "lambda.min")
+		)) {
+			useCv <- is.null(configuration$lambda)
 			settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
 				outcomeType = outcomeType, alpha = 0.5,
-				lambda = if (useCv) {
-					NULL
-				} else {
-					0.02
-				}, nfolds = 3L, seed = 19L
+				lambda = configuration$lambda, nfolds = 3L, seed = 19L,
+				lambdaSelection = configuration$lambdaSelection
 			)
 			model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
 			path <- glmnetTestDirectory()
@@ -128,14 +131,21 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 			artifact <- readRDS(file = file.path(path, "model.rds"))
 			testthat::expect_identical(object = artifact$model, expected = fitted)
 			testthat::expect_identical(object = artifact$settings, expected = settings)
+			testthat::expect_identical(
+				object = artifact$settings$lambdaSelection,
+				expected = configuration$lambdaSelection
+			)
 			testthat::expect_identical(object = artifact$outcomeType, expected = outcomeType)
 			testthat::expect_equal(
 				object = artifact$featureSchema$covariateIds, expected = c(101, 102)
 			)
+			testthat::expect_true(object = is.numeric(artifact$selectedLambda) &&
+				length(artifact$selectedLambda) == 1L &&
+				is.finite(artifact$selectedLambda) && artifact$selectedLambda > 0)
 			testthat::expect_identical(
 				object = artifact$selectedLambda,
 				expected = if (useCv) {
-					fitted$lambda.1se
+					fitted[[configuration$lambdaSelection]]
 				} else {
 					settings$lambda
 				}
@@ -147,7 +157,8 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 			)$dataMatrix
 			colnames(x) <- c("101", "102")
 			testthat::expect_equal(object = predictions, expected = as.numeric(stats::predict(
-				object = fitted, newx = x, s = artifact$selectedLambda, type = "response"
+				object = fitted, newx = x, s = as.numeric(artifact$selectedLambda),
+				type = "response"
 			)))
 			testthat::expect_true(all(is.finite(predictions)))
 			if (outcomeType == "binary") {
@@ -160,13 +171,17 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 				object = predictions, expected = allPredictions[c(81, 4, 72, 15, 2)]
 			)
 			if (useCv) {
+				cvFits[[configuration$lambdaSelection]] <- list(
+					fitted = fitted, predictions = predictions
+				)
 				repeated <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(outcomeModelSettings = settings)
 				repeatedFit <- repeated$fit(
 					data = fixture$data, population = fixture$population,
 					response = response, outputDirectory = glmnetTestDirectory()
 				)
 				testthat::expect_identical(
-					object = repeatedFit$lambda.1se, expected = artifact$selectedLambda
+					object = repeatedFit[[configuration$lambdaSelection]],
+					expected = artifact$selectedLambda
 				)
 				testthat::expect_equal(
 					object = repeated$predict(data = fixture$data, population = predictionPopulation),
@@ -180,6 +195,17 @@ testthat::test_that(desc = "real binomial and Gaussian fits persist explicit and
 			)
 			fixture$data[["covariateRef"]] <- originalRef
 		}
+		testthat::expect_false(object = identical(
+			x = cvFits$lambda.1se$fitted$lambda.min,
+			y = cvFits$lambda.1se$fitted$lambda.1se
+		))
+		testthat::expect_gt(
+			object = abs(cvFits$lambda.1se$fitted$lambda.min - cvFits$lambda.1se$fitted$lambda.1se),
+			expected = 0
+		)
+		testthat::expect_true(object = any(
+			cvFits$lambda.1se$predictions != cvFits$lambda.min$predictions
+		))
 	}
 	testthat::expect_identical(object = fixture$population, expected = originalPopulation)
 	testthat::expect_identical(
@@ -885,6 +911,273 @@ installGlmnetCallRecorder <- function(record, envir) {
 	invisible(record)
 }
 
+testthat::test_that(desc = "glmnet CV selector changes only the named lambda lookup", code = {
+	record <- newGlmnetCallRecorder()
+	installGlmnetCallRecorder(record = record, envir = environment())
+	fixture <- makeGlmnetFixture()
+	withr::defer(Andromeda::close(fixture$data))
+	cvArguments <- list()
+	cvFits <- list()
+	for (lambdaSelection in c("lambda.1se", "lambda.min")) {
+		resetGlmnetCallRecorder(record = record)
+		settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+			outcomeType = "binary", alpha = 0.5, lambda = NULL,
+			nfolds = 3L, seed = 19L, lambdaSelection = lambdaSelection
+		)
+		model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+			outcomeModelSettings = settings
+		)
+		path <- glmnetTestDirectory()
+		fitted <- model$fit(
+			data = fixture$data, population = fixture$population,
+			outputDirectory = path
+		)
+		testthat::expect_identical(object = record$cvCount, expected = 1L)
+		testthat::expect_identical(object = record$explicitCount, expected = 0L)
+		testthat::expect_true(object = length(record$inner) > 0L)
+		testthat::expect_false(object = "lambdaSelection" %in% names(record$cv))
+		testthat::expect_true(object = all(vapply(
+			X = record$inner,
+			FUN = function(arguments) !"lambdaSelection" %in% names(arguments),
+			FUN.VALUE = logical(1L)
+		)))
+		testthat::expect_setequal(
+			object = names(record$cv),
+			expected = c(
+				"x", "y", "family", "alpha", "standardize", "foldid",
+				"nfolds", "type.measure"
+			)
+		)
+		artifact <- readRDS(file = file.path(path, "model.rds"))
+		testthat::expect_identical(
+			object = artifact$selectedLambda,
+			expected = fitted[[lambdaSelection]]
+		)
+		cvArguments[[lambdaSelection]] <- record$cv
+		cvFits[[lambdaSelection]] <- fitted
+	}
+	testthat::expect_identical(
+		object = cvArguments$lambda.1se, expected = cvArguments$lambda.min
+	)
+	testthat::expect_identical(
+		object = cvArguments$lambda.1se$foldid,
+		expected = PatientLevelCausalEffect:::createGlmnetFolds(
+			y = cvArguments$lambda.1se$y,
+			settings = PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+				outcomeType = "binary", alpha = 0.5, lambda = NULL,
+				nfolds = 3L, seed = 19L, lambdaSelection = "lambda.1se"
+			)
+		)
+	)
+	testthat::expect_identical(
+		object = cvFits$lambda.1se$lambda, expected = cvFits$lambda.min$lambda
+	)
+	testthat::expect_identical(
+		object = cvFits$lambda.1se$cvm, expected = cvFits$lambda.min$cvm
+	)
+	testthat::expect_identical(
+		object = cvFits$lambda.1se$cvsd, expected = cvFits$lambda.min$cvsd
+	)
+
+	resetGlmnetCallRecorder(record = record)
+	fixedSettings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+		outcomeType = "binary", alpha = 0.5, lambda = 0.02,
+		nfolds = 60L, seed = 19L, lambdaSelection = "lambda.min"
+	)
+	fixedModel <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+		outcomeModelSettings = fixedSettings
+	)
+	fixedPath <- glmnetTestDirectory()
+	fixedFitted <- fixedModel$fit(
+		data = fixture$data, population = fixture$population,
+		outputDirectory = fixedPath
+	)
+	testthat::expect_s3_class(object = fixedFitted, class = "glmnet")
+	testthat::expect_identical(object = record$cvCount, expected = 0L)
+	testthat::expect_identical(object = record$explicitCount, expected = 1L)
+	testthat::expect_length(object = record$inner, n = 0L)
+	testthat::expect_false(object = "lambdaSelection" %in% names(record$explicit))
+	testthat::expect_false(object = "foldid" %in% names(record$explicit))
+	testthat::expect_false(object = "nfolds" %in% names(record$explicit))
+	testthat::expect_false(object = "type.measure" %in% names(record$explicit))
+	testthat::expect_identical(object = record$explicit$lambda, expected = 0.02)
+	fixedArtifact <- readRDS(file = file.path(fixedPath, "model.rds"))
+	testthat::expect_identical(object = fixedArtifact$selectedLambda, expected = 0.02)
+	testthat::expect_identical(
+		object = fixedArtifact$settings$lambdaSelection, expected = "lambda.min"
+	)
+})
+
+testthat::test_that(desc = "legacy glmnet settings use one-SE only in fit-local artifacts", code = {
+	fixture <- makeGlmnetFixture()
+	withr::defer(Andromeda::close(fixture$data))
+	predictionPopulation <- data.frame(rowId = c(81, 4, 72, 15, 2))
+	for (outcomeType in c("binary", "continuous")) {
+		settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+			outcomeType = outcomeType, alpha = 0.5, nfolds = 3L, seed = 19L
+		)
+		legacy <- settings
+		legacy$lambdaSelection <- NULL
+		legacyBefore <- legacy
+		testthat::expect_false(object = "lambdaSelection" %in% names(legacy))
+		testthat::expect_identical(object = class(legacy), expected = class(settings))
+		response <- if (outcomeType == "continuous") {
+			fixture$response
+		} else {
+			NULL
+		}
+		legacyModel <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+			outcomeModelSettings = legacy
+		)
+		legacyPath <- glmnetTestDirectory()
+		legacyFitted <- legacyModel$fit(
+			data = fixture$data, population = fixture$population,
+			outputDirectory = legacyPath, response = response
+		)
+		explicitModel <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+			outcomeModelSettings = settings
+		)
+		explicitPath <- glmnetTestDirectory()
+		explicitFitted <- explicitModel$fit(
+			data = fixture$data, population = fixture$population,
+			outputDirectory = explicitPath, response = response
+		)
+		testthat::expect_identical(object = legacy, expected = legacyBefore)
+		testthat::expect_false(object = "lambdaSelection" %in% names(legacyModel$getSettings()))
+		testthat::expect_identical(object = legacyModel$getSettings(), expected = legacy)
+		testthat::expect_identical(object = explicitModel$getSettings(), expected = settings)
+		legacyArtifact <- readRDS(file = file.path(legacyPath, "model.rds"))
+		explicitArtifact <- readRDS(file = file.path(explicitPath, "model.rds"))
+		testthat::expect_identical(
+			object = legacyArtifact$settings$lambdaSelection, expected = "lambda.1se"
+		)
+		testthat::expect_identical(object = legacyArtifact$settings, expected = settings)
+		testthat::expect_identical(
+			object = legacyArtifact$selectedLambda, expected = legacyFitted$lambda.1se
+		)
+		testthat::expect_identical(
+			object = explicitArtifact$selectedLambda, expected = explicitFitted$lambda.1se
+		)
+		testthat::expect_identical(object = legacyArtifact$model, expected = explicitArtifact$model)
+		testthat::expect_identical(
+			object = legacyArtifact$featureSchema, expected = explicitArtifact$featureSchema
+		)
+		testthat::expect_identical(
+			object = legacyArtifact$outcomeType, expected = explicitArtifact$outcomeType
+		)
+		testthat::expect_equal(
+			object = legacyModel$predict(
+				data = fixture$data, population = predictionPopulation
+			),
+			expected = explicitModel$predict(
+				data = fixture$data, population = predictionPopulation
+			)
+		)
+	}
+})
+
+testthat::test_that(desc = "malformed CV selector candidates reject refits without fallback", code = {
+	fixture <- makeGlmnetFixture()
+	withr::defer(Andromeda::close(fixture$data))
+	realCv <- glmnet::cv.glmnet
+	predictionPopulation <- data.frame(rowId = c(81, 4, 72, 15, 2))
+	for (selector in c("lambda.1se", "lambda.min")) {
+		other <- if (selector == "lambda.1se") {
+			"lambda.min"
+		} else {
+			"lambda.1se"
+		}
+		settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+			outcomeType = "binary", alpha = 0.5, lambda = NULL,
+			nfolds = 3L, seed = 19L, lambdaSelection = selector
+		)
+		model <- PatientLevelCausalEffect:::GlmnetOutcomeModel$new(
+			outcomeModelSettings = settings
+		)
+		path <- glmnetTestDirectory()
+		model$fit(
+			data = fixture$data, population = fixture$population,
+			outputDirectory = path
+		)
+		predictions <- model$predict(
+			data = fixture$data, population = predictionPopulation
+		)
+		artifact <- readRDS(file = file.path(path, "model.rds"))
+		invalidCandidates <- list(
+			removed = NULL, missing = NA_real_, infinite = Inf, zero = 0,
+			nonscalar = c(0.01, 0.02), matrix = matrix(0.01, nrow = 1L, ncol = 1L),
+			character = "0.01"
+		)
+		for (case in names(invalidCandidates)) {
+			candidate <- invalidCandidates[[case]]
+			local({
+				testthat::local_mocked_bindings(
+					cv.glmnet = function(...) {
+						malformed <- do.call(what = realCv, args = list(...))
+						otherValue <- malformed[[other]]
+						if (!is.numeric(otherValue) || length(otherValue) != 1L ||
+							!is.null(dim(otherValue)) || !is.finite(otherValue) ||
+							otherValue <= 0) {
+							stop("The other CV candidate must remain valid.")
+						}
+						malformed[[selector]] <- candidate
+						malformed
+					},
+					.package = "glmnet"
+				)
+				freshPath <- glmnetTestDirectory()
+				testthat::expect_error(
+					object = model$fit(
+						data = fixture$data, population = fixture$population,
+						outputDirectory = freshPath
+					),
+					regexp = "glmnet fitting did not return a valid model and selected lambda"
+				)
+				testthat::expect_false(file.exists(file.path(freshPath, "model.rds")))
+				testthat::expect_true(model$isFitted())
+				testthat::expect_equal(
+					object = model$predict(
+						data = fixture$data, population = predictionPopulation
+					),
+					expected = predictions
+				)
+				testthat::expect_identical(
+					object = readRDS(file = file.path(path, "model.rds")),
+					expected = artifact
+				)
+			})
+		}
+		local({
+			testthat::local_mocked_bindings(
+				cv.glmnet = function(...) {
+					validFit <- do.call(what = realCv, args = list(...))
+					list(
+						lambda.1se = validFit$lambda.1se,
+						lambda.min = validFit$lambda.min
+					)
+				},
+				.package = "glmnet"
+			)
+			freshPath <- glmnetTestDirectory()
+			testthat::expect_error(
+				object = model$fit(
+					data = fixture$data, population = fixture$population,
+					outputDirectory = freshPath
+				),
+				regexp = "glmnet fitting did not return a valid model and selected lambda"
+			)
+			testthat::expect_false(file.exists(file.path(freshPath, "model.rds")))
+			testthat::expect_true(model$isFitted())
+			testthat::expect_equal(
+				object = model$predict(
+					data = fixture$data, population = predictionPopulation
+				),
+				expected = predictions
+			)
+		})
+	}
+})
+
 testthat::test_that(desc = "S-learner glmnet fits exempt only treatment from the penalty", code = {
 	record <- newGlmnetCallRecorder()
 	installGlmnetCallRecorder(record = record, envir = environment())
@@ -1002,6 +1295,55 @@ testthat::test_that(desc = "S-learner glmnet fits exempt only treatment from the
 				object = predictions$plce, expected = predictions$mu0 - predictions$mu1
 			)
 		}
+	}
+})
+
+testthat::test_that(desc = "public S-learner fits at lambda.min predict ordered counterfactuals", code = {
+	fixture <- makeGlmnetFixture()
+	withr::defer(Andromeda::close(fixture$data))
+	settings <- PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
+		outcomeType = "binary", alpha = 0.5, lambda = NULL,
+		nfolds = 3L, seed = 19L, lambdaSelection = "lambda.min"
+	)
+	learner <- PatientLevelCausalEffect::createPlceLearner(
+		plceSettings = PatientLevelCausalEffect::createSLearnerSettings(
+			outcomeId = 30L, outcomeModelSettings = settings
+		)
+	)
+	path <- glmnetTestDirectory()
+	learner$fit(data = fixture$data, outputDirectory = path)
+	raw <- learner$getModel()
+	testthat::expect_s3_class(object = raw, class = "cv.glmnet")
+	artifact <- readRDS(file = file.path(path, "model.rds"))
+	testthat::expect_identical(
+		object = artifact$settings$lambdaSelection, expected = "lambda.min"
+	)
+	testthat::expect_identical(object = artifact$selectedLambda, expected = raw$lambda.min)
+	testthat::expect_true(object = is.numeric(artifact$selectedLambda) &&
+		length(artifact$selectedLambda) == 1L &&
+		is.finite(artifact$selectedLambda) && artifact$selectedLambda > 0)
+	population <- data.frame(rowId = c(92, 7, 51, 26))
+	prepared <- PatientLevelCausalEffect:::addTreatmentAsCovariate(data = fixture$data)
+	withr::defer(Andromeda::close(prepared))
+	result <- learner$predict(data = fixture$data, population = population)
+	testthat::expect_identical(object = result$rowId, expected = population$rowId)
+	testthat::expect_identical(object = result$plce, expected = result$mu0 - result$mu1)
+	for (arm in c(0L, 1L)) {
+		counterfactual <- PatientLevelCausalEffect:::setTreatment(
+			data = prepared, setTo = arm
+		)
+		withr::defer(Andromeda::close(counterfactual))
+		x <- PatientLevelCausalEffect::toSparseMatrix(
+			data = counterfactual, population = population
+		)$dataMatrix
+		colnames(x) <- as.character(artifact$featureSchema$covariateIds)
+		testthat::expect_equal(
+			object = result[[paste0("mu", arm)]],
+			expected = as.numeric(stats::predict(
+				object = raw, newx = x, s = as.numeric(artifact$selectedLambda),
+				type = "response"
+			))
+		)
 	}
 })
 
