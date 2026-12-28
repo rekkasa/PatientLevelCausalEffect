@@ -12,11 +12,11 @@ Roxygen: list(markdown = TRUE)
 Depends: R (>= 4.3.0)
 Imports:
     Andromeda,
+    Cyclops (>= 4.0.2),
     DatabaseConnector,
     DBI,
     dplyr,
     FeatureExtraction,
-    glmnet,
     Matrix,
     PatientLevelPrediction,
     ParallelLogger,
@@ -34,4 +34,6 @@ Suggests:
     testthat (>= 3.0.0),
     tibble
 Config/testthat/edition: 3
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.2
+Remotes:
+    OHDSI/Cyclops@develop

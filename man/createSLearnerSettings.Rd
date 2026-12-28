@@ -25,35 +25,30 @@ Create binary S-learner settings
 }
 \details{
 Outcome model adapters return probabilities before PLCE is calculated.
-For native glmnet fits, the S-learner treatment covariate with ID \code{999} is
-exempt from regularization in both explicit-lambda and cross-validated
-fits: a column-aligned \code{penalty.factor} of zero is passed to \code{glmnet()} or
-\code{cv.glmnet()}, while baseline features retain factor one. Recognized
-PatientLevelPrediction Ridge logistic models produced by
-\code{setRidgeRegression()} add \code{999} to the Cyclops prior exclusions in a
-fit-local copy of \code{modelSettings}; the caller's settings and the adapter's
-\code{getSettings()} value are unchanged, although the fitted PLP artifact may
-record the effective exclusion. Other PatientLevelPrediction models
-are forwarded unchanged and receive no exemption guarantee, and T- and
-X-learner fits are unchanged.
+Recognized PatientLevelPrediction Ridge logistic models produced by
+\code{setRidgeRegression()} add the S-learner treatment covariate with ID \code{999}
+to the Cyclops prior exclusions in a fit-local copy of \code{modelSettings};
+the caller's settings and the adapter's \code{getSettings()} value are
+unchanged, although the fitted PLP artifact may record the effective
+exclusion. Other PatientLevelPrediction models are forwarded unchanged
+and receive no exemption guarantee, and T- and X-learner fits are
+unchanged.
 
 When a recognized PLP Ridge model has a nonempty
 \code{param$includeCovariateIds}, that selection must include \code{999}; otherwise
 fitting fails rather than silently dropping treatment. The exemption is
-mandatory for supported S-learner backends and cannot be enabled or
+mandatory for supported S-learner models and cannot be enabled or
 disabled per fit. Baseline features and any future treatment interactions
-remain penalized. glmnet rescales submitted penalty factors to sum to the
-number of variables internally, so effective baseline penalties need not
-match an all-penalized fit. Treatment exemption applies independently of
-the cross-validated \code{lambdaSelection} rule; see
-\code{createGlmnetOutcomeModelSettings()}. The exemption does not guarantee a
-nonzero treatment estimate and does not protect
-against confounding or other sources of bias.
+remain penalized. The exemption does not guarantee a nonzero treatment
+estimate and does not protect against confounding or other sources of
+bias.
 }
 \examples{
 settings <- createSLearnerSettings(
 	outcomeId = 30L,
-	outcomeModelSettings = createGlmnetOutcomeModelSettings()
+	outcomeModelSettings = createPlpOutcomeModelSettings(
+		modelSettings = PatientLevelPrediction::setLassoLogisticRegression()
+	)
 )
 stopifnot(inherits(x = settings, what = "SLearnerSettings"))
 }

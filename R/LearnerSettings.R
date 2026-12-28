@@ -17,76 +17,33 @@ createPlpOutcomeModelSettings <- function(modelSettings, hyperParameterSettings 
 	settings
 }
 
-#' Create glmnet outcome model settings
-#'
-#' @param outcomeType Either binary or continuous.
-#' @param alpha Elastic-net mixing parameter in `[0, 1]`.
-#' @param lambda Optional single positive penalty. NULL uses cross-validation.
-#' @param nfolds Number of cross-validation folds, at least three.
-#' @param seed Nonnegative integer random seed.
-#' @param lambdaSelection Cross-validation rule: either `"lambda.1se"` (default)
-#'   or `"lambda.min"`. `lambda.min` minimizes mean CV error; `lambda.1se` is
-#'   the largest lambda within one standard error of the minimum. Both use the
-#'   existing outcome-model CV loss and neither selects directly for CATE error.
-#' @details With `lambda = NULL`, deterministic folds select the configured
-#'   `lambdaSelection` rule from `glmnet::cv.glmnet()`. Binary tuning requires
-#'   at least `nfolds` rows of each outcome class; continuous tuning requires at
-#'   least `nfolds` rows. Supply a positive lambda to bypass tuning; the
-#'   selector is still validated but unused. Fits standardize covariates
-#'   internally and require at least two covariate columns. These folds perform
-#'   model tuning, not causal cross-fitting; repeated episodes from one subject
-#'   are not grouped.
-#' @returns A `GlmnetOutcomeModelSettings` and `OutcomeModelSettings` list.
-#' @export
-createGlmnetOutcomeModelSettings <- function(
-	outcomeType = c("binary", "continuous"),
-	alpha = 1,
-	lambda = NULL,
-	nfolds = 10L,
-	seed = 1L,
-	lambdaSelection = "lambda.1se"
-) {
-	if (missing(outcomeType)) {
-		outcomeType <- "binary"
-	}
-	settings <- structure(
-		.Data = list(
-			backend = "glmnet", outcomeType = outcomeType, alpha = alpha,
-			lambda = lambda, nfolds = nfolds, seed = seed,
-			lambdaSelection = lambdaSelection
-		),
-		class = c("GlmnetOutcomeModelSettings", "OutcomeModelSettings")
-	)
-	validateOutcomeModelSettings(settings = settings)
-	settings$nfolds <- as.integer(nfolds)
-	settings$seed <- as.integer(seed)
-	settings
-}
-
 #' Create linear-regression meta-model settings
 #'
-#' @param lambda Optional positive penalty. `NULL` uses cross-validation.
-#' @param nfolds Number of cross-validation folds, at least three.
-#' @param seed Nonnegative integer random seed.
+#' @param prior A `cyclopsPrior` object created by [Cyclops::createPrior()].
+#'   Supported prior types are `"none"`, `"laplace"`, `"normal"`, and
+#'   `"elasticnet"`.
+#' @param control A `cyclopsControl` object created by
+#'   [Cyclops::createControl()].
 #' @returns A `LinearRegressionMetaModelSettings` and `MetaModelSettings` list.
 #' @export
 createLinearRegressionMetaModelSettings <- function(
-	lambda = NULL,
-	nfolds = 10L,
-	seed = 1L
+	prior = Cyclops::createPrior(priorType = "laplace", useCrossValidation = TRUE),
+	control = Cyclops::createControl(
+		cvType = "auto",
+		fold = 10L,
+		seed = 1L,
+		noiseLevel = "silent"
+	)
 ) {
 	settings <- structure(
 		.Data = list(
 			method = "linearRegression",
-			lambda = lambda,
-			nfolds = nfolds,
-			seed = seed
+			prior = prior,
+			control = control
 		),
 		class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
 	)
 	validateMetaModelSettings(settings = settings)
-	settings$nfolds <- as.integer(settings$nfolds)
-	settings$seed <- as.integer(settings$seed)
 	settings
 }
 
@@ -186,34 +143,29 @@ createRandomForestMetaModelSettings <- function(
 #' @param interactionCovariateIds Optional explicit covariate identifiers.
 #' @returns A classed `SLearnerSettings` list.
 #' @details Outcome model adapters return probabilities before PLCE is calculated.
-#'   For native glmnet fits, the S-learner treatment covariate with ID `999` is
-#'   exempt from regularization in both explicit-lambda and cross-validated
-#'   fits: a column-aligned `penalty.factor` of zero is passed to `glmnet()` or
-#'   `cv.glmnet()`, while baseline features retain factor one. Recognized
-#'   PatientLevelPrediction Ridge logistic models produced by
-#'   `setRidgeRegression()` add `999` to the Cyclops prior exclusions in a
-#'   fit-local copy of `modelSettings`; the caller's settings and the adapter's
-#'   `getSettings()` value are unchanged, although the fitted PLP artifact may
-#'   record the effective exclusion. Other PatientLevelPrediction models
-#'   are forwarded unchanged and receive no exemption guarantee, and T- and
-#'   X-learner fits are unchanged.
+#'   Recognized PatientLevelPrediction Ridge logistic models produced by
+#'   `setRidgeRegression()` add the S-learner treatment covariate with ID `999`
+#'   to the Cyclops prior exclusions in a fit-local copy of `modelSettings`;
+#'   the caller's settings and the adapter's `getSettings()` value are
+#'   unchanged, although the fitted PLP artifact may record the effective
+#'   exclusion. Other PatientLevelPrediction models are forwarded unchanged
+#'   and receive no exemption guarantee, and T- and X-learner fits are
+#'   unchanged.
 #'
 #'   When a recognized PLP Ridge model has a nonempty
 #'   `param$includeCovariateIds`, that selection must include `999`; otherwise
 #'   fitting fails rather than silently dropping treatment. The exemption is
-#'   mandatory for supported S-learner backends and cannot be enabled or
+#'   mandatory for supported S-learner models and cannot be enabled or
 #'   disabled per fit. Baseline features and any future treatment interactions
-#'   remain penalized. glmnet rescales submitted penalty factors to sum to the
-#'   number of variables internally, so effective baseline penalties need not
-#'   match an all-penalized fit. Treatment exemption applies independently of
-#'   the cross-validated `lambdaSelection` rule; see
-#'   `createGlmnetOutcomeModelSettings()`. The exemption does not guarantee a
-#'   nonzero treatment estimate and does not protect against confounding or
-#'   other sources of bias.
+#'   remain penalized. The exemption does not guarantee a nonzero treatment
+#'   estimate and does not protect against confounding or other sources of
+#'   bias.
 #' @examples
 #' settings <- createSLearnerSettings(
 #' 	outcomeId = 30L,
-#' 	outcomeModelSettings = createGlmnetOutcomeModelSettings()
+#' 	outcomeModelSettings = createPlpOutcomeModelSettings(
+#' 		modelSettings = PatientLevelPrediction::setLassoLogisticRegression()
+#' 	)
 #' )
 #' stopifnot(inherits(x = settings, what = "SLearnerSettings"))
 #' @export
@@ -271,8 +223,12 @@ createSLearnerSettings <- function(
 #' @examples
 #' settings <- createTLearnerSettings(
 #' 	outcomeId = 30L,
-#' 	targetOutcomeModelSettings = createGlmnetOutcomeModelSettings(),
-#' 	comparatorOutcomeModelSettings = createGlmnetOutcomeModelSettings()
+#' 	targetOutcomeModelSettings = createPlpOutcomeModelSettings(
+#' 		modelSettings = PatientLevelPrediction::setLassoLogisticRegression()
+#' 	),
+#' 	comparatorOutcomeModelSettings = createPlpOutcomeModelSettings(
+#' 		modelSettings = PatientLevelPrediction::setLassoLogisticRegression()
+#' 	)
 #' )
 #' stopifnot(inherits(x = settings, what = "TLearnerSettings"))
 #' @export
@@ -440,7 +396,7 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 	}
 
 	requiredFields <- if (isLinearRegression) {
-		c("method", "lambda", "nfolds", "seed")
+		c("method", "prior", "control")
 	} else {
 		c(
 			"method",
@@ -488,15 +444,40 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 	}
 
 	if (isLinearRegression) {
-		if (!is.null(settings[["lambda"]]) &&
-			(!isNumericScalar(settings[["lambda"]]) || settings[["lambda"]] <= 0)) {
-			abortInvalidField(field = "lambda")
+		prior <- settings[["prior"]]
+		if (!is.list(prior) || !inherits(x = prior, what = "cyclopsPrior")) {
+			abortInvalidField(field = "prior")
 		}
-		if (!isWholeNumber(settings[["nfolds"]], minimum = 3)) {
-			abortInvalidField(field = "nfolds")
+		priorType <- prior[["priorType"]]
+		validPriorType <- is.character(priorType) &&
+			is.null(dim(priorType)) &&
+			length(priorType) > 0L &&
+			!anyNA(priorType) &&
+			all(priorType %in% c("none", "laplace", "normal", "elasticnet"))
+		if (!validPriorType) {
+			abortInvalidField(field = "prior")
 		}
-		if (!isWholeNumber(settings[["seed"]], minimum = 0)) {
-			abortInvalidField(field = "seed")
+		useCv <- prior[["useCrossValidation"]]
+		if (!isLogicalScalar(useCv)) {
+			abortInvalidField(field = "prior")
+		}
+		if (isTRUE(useCv) && all(priorType == "none")) {
+			rlang::abort(paste0(
+				argumentName,
+				"$prior cannot enable useCrossValidation with priorType 'none'."
+			))
+		}
+		control <- settings[["control"]]
+		if (!is.list(control) || !inherits(x = control, what = "cyclopsControl")) {
+			abortInvalidField(field = "control")
+		}
+		if (isTRUE(useCv)) {
+			if (!isWholeNumber(control[["fold"]], minimum = 2)) {
+				abortInvalidField(field = "control$fold")
+			}
+			if (!isWholeNumber(control[["minCVData"]], minimum = 1)) {
+				abortInvalidField(field = "control$minCVData")
+			}
 		}
 		return(invisible(settings))
 	}
@@ -646,87 +627,33 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 
 validateOutcomeModelSettings <- function(settings, argumentName = "outcomeModelSettings") {
 	isPlp <- inherits(x = settings, what = "PlpOutcomeModelSettings")
-	isGlmnet <- inherits(x = settings, what = "GlmnetOutcomeModelSettings")
 	if (!is.list(settings) || !inherits(x = settings, what = "OutcomeModelSettings") ||
-		isPlp == isGlmnet || anyDuplicated(names(settings))) {
+		!isPlp ||
+		!identical(x = class(settings), y = c("PlpOutcomeModelSettings", "OutcomeModelSettings")) ||
+		is.null(names(settings)) ||
+		anyDuplicated(names(settings))) {
 		rlang::abort(paste0(argumentName, " must be a supported OutcomeModelSettings specification."))
 	}
-	requiredFields <- if (isPlp) {
-		c("backend", "modelSettings", "hyperParameterSettings")
-	} else {
-		c("backend", "outcomeType", "alpha", "lambda", "nfolds", "seed")
-	}
+	requiredFields <- c("backend", "modelSettings", "hyperParameterSettings")
 	if (!all(requiredFields %in% names(settings))) {
 		rlang::abort(paste0(argumentName, " is missing required fields."))
 	}
-	backend <- if (isPlp) {
-		"plp"
-	} else {
-		"glmnet"
+	if (!identical(x = settings[["backend"]], y = "plp")) {
+		rlang::abort(paste0(argumentName, "$backend must be plp."))
 	}
-	if (!identical(x = settings[["backend"]], y = backend)) {
-		rlang::abort(paste0(argumentName, "$backend must be ", backend, "."))
-	}
-	if (isPlp) {
-		validateModelSettings(
-			modelSettings = settings[["modelSettings"]],
-			argumentName = paste0(argumentName, "$modelSettings")
-		)
-		validateHyperparameterSettings(
-			hyperparameterSettings = settings[["hyperParameterSettings"]],
-			argumentName = paste0(argumentName, "$hyperParameterSettings")
-		)
-	} else {
-		outcomeType <- settings[["outcomeType"]]
-		if (!is.character(outcomeType) || length(outcomeType) != 1L ||
-			!is.null(dim(outcomeType)) || is.na(outcomeType) ||
-			!outcomeType %in% c("binary", "continuous")) {
-			rlang::abort(paste0(argumentName, "$outcomeType must be binary or continuous."))
-		}
-		for (field in c("alpha", "lambda", "nfolds", "seed")) {
-			value <- settings[[field]]
-			if (field == "lambda" && is.null(value)) {
-				next
-			}
-			valid <- is.numeric(value) && !is.complex(value) &&
-				is.null(dim(value)) && length(value) == 1L &&
-				!is.na(value) && is.finite(value)
-			if (valid) {
-				valid <- switch(
-					field,
-					alpha = value >= 0 && value <= 1,
-					lambda = value > 0,
-					nfolds = value >= 3 && value == floor(value) && value <= .Machine$integer.max,
-					seed = value >= 0 && value == floor(value) && value <= .Machine$integer.max
-				)
-			}
-			if (!valid) {
-				rlang::abort(paste0(argumentName, "$", field, " is invalid."))
-			}
-		}
-		if ("lambdaSelection" %in% names(settings)) {
-			value <- settings[["lambdaSelection"]]
-			validSelection <- is.character(value) &&
-				is.null(attributes(value)) && length(value) == 1L &&
-				!is.na(value) &&
-				value %in% c("lambda.1se", "lambda.min")
-			if (!validSelection) {
-				rlang::abort(paste0(
-					argumentName,
-					"$lambdaSelection must be \"lambda.1se\" or \"lambda.min\"."
-				))
-			}
-		}
-	}
+	validateModelSettings(
+		modelSettings = settings[["modelSettings"]],
+		argumentName = paste0(argumentName, "$modelSettings")
+	)
+	validateHyperparameterSettings(
+		hyperparameterSettings = settings[["hyperParameterSettings"]],
+		argumentName = paste0(argumentName, "$hyperParameterSettings")
+	)
 	invisible(settings)
 }
 
 validateBinaryOutcomeModelSettings <- function(settings, argumentName) {
 	validateOutcomeModelSettings(settings = settings, argumentName = argumentName)
-	if (identical(x = settings[["backend"]], y = "glmnet") &&
-		settings[["outcomeType"]] != "binary") {
-		rlang::abort(paste0(argumentName, " must specify a binary outcome model."))
-	}
 	invisible(settings)
 }
 

@@ -9,8 +9,20 @@ makeBoundaryModelSettings <- function() {
 }
 
 makeBoundaryXLearnerSettings <- function() {
-	outcomeModelSettings <- createGlmnetOutcomeModelSettings(lambda = 0.1)
-	metaModelSettings <- createLinearRegressionMetaModelSettings(lambda = 0.1)
+	outcomeModelSettings <- makeBoundaryModelSettings()
+	metaModelSettings <- createLinearRegressionMetaModelSettings(
+		prior = Cyclops::createPrior(
+			priorType = "laplace",
+			variance = 1,
+			useCrossValidation = FALSE
+		),
+		control = Cyclops::createControl(
+			cvType = "auto",
+			fold = 5L,
+			seed = 1L,
+			noiseLevel = "silent"
+		)
+	)
 	createXLearnerSettings(
 		outcomeId = 30L,
 		targetOutcomeModelSettings = outcomeModelSettings,
@@ -59,9 +71,9 @@ testthat::test_that(
 testthat::test_that(
 	desc = "learner factory rejects corrupted and incomplete backend-neutral records",
 	code = {
-		model <- createGlmnetOutcomeModelSettings()
+		model <- makeBoundaryModelSettings()
 		settings <- createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = model)
-		settings$outcomeModelSettings$lambda <- NULL
+		settings$outcomeModelSettings$modelSettings <- NULL
 		testthat::expect_error(
 			object = createPlceLearner(plceSettings = settings),
 			regexp = "outcomeModelSettings is missing required fields"
@@ -76,10 +88,10 @@ testthat::test_that(
 			outcomeId = 30L, targetOutcomeModelSettings = model,
 			comparatorOutcomeModelSettings = model
 		)
-		settings$comparatorOutcomeModelSettings$outcomeType <- "continuous"
+		settings$comparatorOutcomeModelSettings$backend <- "glmnet"
 		testthat::expect_error(
 			object = createPlceLearner(plceSettings = settings),
-			regexp = "comparatorOutcomeModelSettings must specify a binary outcome model"
+			regexp = "comparatorOutcomeModelSettings\\$backend must be plp"
 		)
 	}
 )
@@ -185,7 +197,7 @@ testthat::test_that(
 	desc = "X-learner factory logs sanitized validation failures",
 	code = {
 		settings <- makeBoundaryXLearnerSettings()
-		settings$weightsModelSettings$outcomeType <- "continuous"
+		settings$weightsModelSettings$backend <- "glmnet"
 		events <- list()
 		testthat::local_mocked_bindings(
 			logPlceEvent = function(level, event, fields) {
@@ -232,7 +244,7 @@ testthat::test_that(
 			"weightsModelSettings"
 		)) {
 			invalidSettings <- makeBoundaryXLearnerSettings()
-			invalidSettings[[field]]$outcomeType <- "continuous"
+			invalidSettings[[field]]$backend <- "glmnet"
 			testthat::expect_error(
 				object = PatientLevelCausalEffect:::XLearner$new(
 					plceSettings = invalidSettings
@@ -242,13 +254,22 @@ testthat::test_that(
 		}
 
 		for (field in c("targetMetaModelSettings", "comparatorMetaModelSettings")) {
-			invalidSettings <- makeBoundaryXLearnerSettings()
-			invalidSettings[[field]]$nfolds <- 2L
+			invalidPriorSettings <- makeBoundaryXLearnerSettings()
+			invalidPriorSettings[[field]]$prior <- list()
 			testthat::expect_error(
 				object = PatientLevelCausalEffect:::XLearner$new(
-					plceSettings = invalidSettings
+					plceSettings = invalidPriorSettings
 				),
-				regexp = field
+				regexp = paste0(field, "\\$prior")
+			)
+
+			invalidControlSettings <- makeBoundaryXLearnerSettings()
+			invalidControlSettings[[field]]$control <- list()
+			testthat::expect_error(
+				object = PatientLevelCausalEffect:::XLearner$new(
+					plceSettings = invalidControlSettings
+				),
+				regexp = paste0(field, "\\$control")
 			)
 		}
 
@@ -284,7 +305,7 @@ testthat::test_that(
 
 		sLearnerSettings <- createSLearnerSettings(
 			outcomeId = 30L,
-			outcomeModelSettings = createGlmnetOutcomeModelSettings(lambda = 0.1)
+			outcomeModelSettings = makeBoundaryModelSettings()
 		)
 		testthat::expect_error(
 			object = PatientLevelCausalEffect:::XLearner$new(
@@ -295,8 +316,8 @@ testthat::test_that(
 
 		tLearnerSettings <- createTLearnerSettings(
 			outcomeId = 30L,
-			targetOutcomeModelSettings = createGlmnetOutcomeModelSettings(lambda = 0.1),
-			comparatorOutcomeModelSettings = createGlmnetOutcomeModelSettings(lambda = 0.1)
+			targetOutcomeModelSettings = makeBoundaryModelSettings(),
+			comparatorOutcomeModelSettings = makeBoundaryModelSettings()
 		)
 		testthat::expect_error(
 			object = PatientLevelCausalEffect:::XLearner$new(

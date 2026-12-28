@@ -3,13 +3,7 @@ createOutcomeModel <- function(outcomeModelSettings, treatmentCovariateId = NULL
 	treatmentCovariateId <- validateTreatmentCovariateId(
 		treatmentCovariateId = treatmentCovariateId
 	)
-	if (inherits(x = outcomeModelSettings, what = "PlpOutcomeModelSettings")) {
-		return(PlpOutcomeModel$new(
-			outcomeModelSettings = outcomeModelSettings,
-			treatmentCovariateId = treatmentCovariateId
-		))
-	}
-	GlmnetOutcomeModel$new(
+	PlpOutcomeModel$new(
 		outcomeModelSettings = outcomeModelSettings,
 		treatmentCovariateId = treatmentCovariateId
 	)

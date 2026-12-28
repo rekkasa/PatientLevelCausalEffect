@@ -57,25 +57,29 @@ complete fitted learner.
    revalidates the S3 settings list from [`LearnerSettings.R`](../R/LearnerSettings.R)
    before returning an unfitted R6 object (`$fit()`, `$predict()`, `$getModel()`,
    `$getSettings()`, `$isFitted()`). The
-   [outcome-model factory](../R/OutcomeModelFactory.R) selects
-   [`GlmnetOutcomeModel`](../R/GlmnetOutcomeModel.R) (standardized sparse
-   binomial or Gaussian) or [`PlpOutcomeModel`](../R/PlpOutcomeModel.R) (binary
-   PatientLevelPrediction adapter). Each fit requires a new or empty output
-   directory. Adapters save `model.rds` (glmnet) or a `model/` directory (PLP).
+   [outcome-model factory](../R/OutcomeModelFactory.R) constructs
+   [`PlpOutcomeModel`](../R/PlpOutcomeModel.R) (binary PatientLevelPrediction
+   adapter). Each fit requires a new or empty output directory. Binary outcome
+   and propensity adapters save a `model/` directory (PLP), while X-learner
+   linear-regression meta-models save `model.rds`
+   ([`CyclopsLinearMetaModel`](../R/CyclopsLinearMetaModel.R)).
    Learners commit their in-memory fit only after all components succeed; a
    failed fit can leave partial files on disk, so retry in a fresh directory.
 
    | Learner | Fit | Prediction columns, in requested row order |
    |---|---|---|
    | S | One outcome model; add sparse treatment feature `999` to a private copy. Score copies with treatment set to `0` and `1`. | `rowId`, `mu0`, `mu1`, `plce = mu0 - mu1` |
-   | T | Separate outcome models under `target/` and `comparator/`; each arm can use a different backend. Score the same baseline covariates with both. | `rowId`, `mu0`, `mu1`, `plce = mu0 - mu1` |
-   | X | Fit arm outcome models under `target/` and `comparator/`, plus a propensity model under `weights/`. Regress benefit-oriented pseudo-outcomes on baseline covariates within arms, under `target-meta/` and `comparator-meta/`. | `rowId`, `tau_0`, `tau_1`, `weight`, `plce = weight * tau_0 + (1 - weight) * tau_1` |
+   | T | Separate outcome models under `target/` and `comparator/`; each arm can use a different PLP model specification. Score the same baseline covariates with both. | `rowId`, `mu0`, `mu1`, `plce = mu0 - mu1` |
+   | X | Fit arm outcome models under `target/` and `comparator/`, plus a propensity model under `weights/`. Regress benefit-oriented pseudo-outcomes on baseline covariates within arms using Cyclops (`"ls"`), saving `target-meta/model.rds` and `comparator-meta/model.rds`. | `rowId`, `tau_0`, `tau_1`, `weight`, `plce = weight * tau_0 + (1 - weight) * tau_1` |
 
    In X, [`generatePseudoPopulation()`](../R/PseudoPopulation.R) uses
    `mu0 - observedOutcome` for target rows and `observedOutcome - mu1` for
    comparator rows. [`fitWeightsModel()`](../R/WeightsModel.R) fits the
    probability of target treatment given baseline covariates.
-   [`fitMetaModel()`](../R/MetaModel.R) fits Gaussian lasso on each arm's
+   [`fitMetaModel()`](../R/MetaModel.R) delegates to
+   [`CyclopsLinearMetaModel`](../R/CyclopsLinearMetaModel.R) to fit a Cyclops
+   least-squares (`modelType = "ls"`) model configured via
+   `createLinearRegressionMetaModelSettings(prior, control)` on each arm's
    pseudo-outcomes (`tau_0` for comparator, `tau_1` for target). X rejects
    either component outside `[-1, 1]` before combining them.
    `createRandomForestMetaModelSettings()` validates settings, but X fitting
@@ -85,9 +89,11 @@ complete fitted learner.
    the configured outcome, though the store must still have a nonempty outcomes
    table satisfying the `PlceData` contract.
    [`FeatureAlignment.R`](../R/FeatureAlignment.R) compares fitted and
-   prediction reference metadata by ID. glmnet projects the sparse matrix onto
-   fitted columns; PLP copies covariates to an adapter-owned store, projects it
-   when feature IDs differ, and reorders returned probabilities by `rowId`. S
+   prediction reference metadata by ID. PLP copies covariates to an
+   adapter-owned store, projects it when feature IDs differ, and reorders
+   returned probabilities by `rowId`; `CyclopsLinearMetaModel` filters extracted
+   covariates to fitted IDs, handles intercept-only models directly, and
+   reorders returned predictions by `rowId`. S
    and T validate `mu0`/`mu1` in `[0, 1]`; X validates `weight` in `[0, 1]`. All
    three return finite `plce` estimates in `[-1, 1]`.
 
@@ -102,36 +108,38 @@ dates, and model payloads.
 - **Store episodes once; apply outcome rules at fit time.** One local store
   serves multiple outcomes and learners. Preserve `rowId` across tables and keep
   treatment-specific preparation off the caller's store. See
-  [OBJECTIVES.md](OBJECTIVES.md) and
   [004-nonmutating-treatment-covariate.md](TASKS/004-nonmutating-treatment-covariate.md).
 - **Separate model settings from learner settings.** Adapters own backend
   inputs, persistence, and output scale. `toSparseMatrix()` sorts all reference
   feature IDs, sums duplicate triplets, and preserves columns even when a
   requested row subset has no observations for a feature. PLP predictions are
-  already probabilities (no second inverse link).
+  already probabilities (no second inverse link). `CyclopsLinearMetaModel`
+  (requiring `Cyclops (>= 4.0.2)` via `OHDSI/Cyclops@develop`) sums duplicate
+  `(rowId, covariateId)` triplets and drops zeros without mutating caller
+  stores, requires converged fits (`return_flag == "SUCCESS"` and finite
+  coefficients), and short-circuits intercept-only predictions.
 - **Align by definition as well as ID.** Extra prediction features are ignored;
   an absent fitted feature becomes an implicit zero unless its fitted analysis
   explicitly says `missingMeansZero = "N"`. Conflicting known metadata (e.g.,
   concept IDs or analysis windows) fails validation. See
   [012-prediction-schema-alignment.md](TASKS/012-prediction-schema-alignment.md).
-- **Protect the S-learner treatment coefficient from direct shrinkage.** Native
-  glmnet gives feature `999` penalty factor `0` in both fixed and CV fits.
+- **Protect the S-learner treatment coefficient from direct shrinkage.**
   Recognized PLP Ridge logistic models add `999` to fit-local Cyclops prior
   exclusions (any nonempty `includeCovariateIds` must include it); other PLP
   models receive no exemption guarantee. `interactionCovariateIds` are stored
   when supplied, but fitting warns and ignores them. See
   [013-s-learner-treatment-penalty.qmd](TASKS/013-s-learner-treatment-penalty.qmd).
-- **Tune for outcome prediction.** Native glmnet outcome models use a positive
-  fixed `lambda`, or deterministic CV on model deviance with `lambda.1se` by
-  default and `lambda.min` as opt-in; X-learner Gaussian lasso meta-models
-  always use `lambda.1se`. Binary CV requires at least `nfolds` rows per label;
-  Gaussian CV requires at least `nfolds` rows overall; glmnet requires at least
-  two columns. Tuning does not group repeated episodes by subject and is not
-  causal cross-fitting. See [glmnet-cv-selection.md](validation/glmnet-cv-selection.md).
+- **Tune for outcome prediction.** X-learner linear-regression meta-models
+  configure regularization and cross-validation via `Cyclops::createPrior()`
+  and `Cyclops::createControl()` (`modelType = "ls"`, `normalize = NULL`),
+  passing only `rowId` and `y` so CV folds by row and requires at least `fold`
+  and `minCVData` rows when `useCrossValidation = TRUE`. Tuning does not group
+  repeated episodes by subject and is not causal cross-fitting. See
+  [015-cyclops-linear-drop-glmnet.md](TASKS/015-cyclops-linear-drop-glmnet.md).
 
 ## Codebase map
 
-Exported symbols (11 functions and `PlceData`) are in **bold**.
+Exported symbols (10 functions and `PlceData`) are in **bold**.
 
 ### Extraction & data
 
@@ -148,30 +156,29 @@ Exported symbols (11 functions and `PlceData`) are in **bold**.
 
 | File | Key symbols | Responsibility |
 |---|---|---|
-| [`R/LearnerSettings.R`](../R/LearnerSettings.R) | **`createSLearnerSettings()`**, **`createTLearnerSettings()`**, **`createXLearnerSettings()`**, **`createGlmnetOutcomeModelSettings()`**, **`createPlpOutcomeModelSettings()`**, **`createLinearRegressionMetaModelSettings()`**, **`createRandomForestMetaModelSettings()`** | S3 settings constructors and validators (RF meta-model is settings-only) |
+| [`R/LearnerSettings.R`](../R/LearnerSettings.R) | **`createSLearnerSettings()`**, **`createTLearnerSettings()`**, **`createXLearnerSettings()`**, **`createPlpOutcomeModelSettings()`**, **`createLinearRegressionMetaModelSettings()`**, **`createRandomForestMetaModelSettings()`** | S3 settings constructors and validators (RF meta-model is settings-only) |
 | [`R/LearnerBoundary.R`](../R/LearnerBoundary.R) | **`createPlceLearner()`**, `MetaLearner`, `SLearner`, `TLearner`, `XLearner` | Public learner factory and R6 fit/predict/state orchestration |
 | [`R/TrainingPopulation.R`](../R/TrainingPopulation.R) | `deriveTrainingPopulation()` | Per-outcome eligibility, prior-outcome exclusion, binary labels |
 | [`R/TreatmentCovariate.R`](../R/TreatmentCovariate.R) | `addTreatmentAsCovariate()`, `setTreatment()` | Non-mutating sparse feature `999` copy and counterfactual helpers (S) |
 | [`R/PseudoPopulation.R`](../R/PseudoPopulation.R) | `generatePseudoPopulation()` | Benefit-oriented pseudo-outcomes for X-learner |
 | [`R/WeightsModel.R`](../R/WeightsModel.R) | `fitWeightsModel()` | Propensity model wrapper for X-learner |
-| [`R/MetaModel.R`](../R/MetaModel.R) | `fitMetaModel()` | Gaussian lasso meta-model wrapper for X-learner |
+| [`R/MetaModel.R`](../R/MetaModel.R) | `fitMetaModel()` | Cyclops linear-regression meta-model wrapper for X-learner |
 
 ### Backends, alignment & infrastructure
 
 | File | Key symbols | Responsibility |
 |---|---|---|
-| [`R/OutcomeModelFactory.R`](../R/OutcomeModelFactory.R) | `createOutcomeModel()` | Dispatches outcome settings to glmnet or PLP adapter |
-| [`R/GlmnetOutcomeModel.R`](../R/GlmnetOutcomeModel.R) | `GlmnetOutcomeModel` | Sparse binomial/Gaussian glmnet + CV, penalty exemption for `999` |
+| [`R/OutcomeModelFactory.R`](../R/OutcomeModelFactory.R) | `createOutcomeModel()` | Dispatches outcome settings to `PlpOutcomeModel` |
+| [`R/CyclopsLinearMetaModel.R`](../R/CyclopsLinearMetaModel.R) | `CyclopsLinearMetaModel`, `createLinearMetaModel()` | Cyclops `"ls"` adapter for X-learner meta-models, `model.rds` persistence, intercept-only guard |
 | [`R/PlpOutcomeModel.R`](../R/PlpOutcomeModel.R) | `PlpOutcomeModel` | PLP binary adapter, Ridge `999` exclusion, prediction store copy |
 | [`R/OutcomeModelUtilities.R`](../R/OutcomeModelUtilities.R) | `validateOutcomeModelOutputDirectory()`, `validateOutcomeModelPredictions()` | Shared adapter validation (output dirs, row IDs, responses, predictions) |
 | [`R/FeatureAlignment.R`](../R/FeatureAlignment.R) | `captureOutcomeFeatures()`, `getPredictionFeatureAlignment()`, `alignSparsePredictionMatrix()` | Prediction-time ID/metadata compatibility and sparse projection |
 | [`R/ValidationLogging.R`](../R/ValidationLogging.R) | `validatePlceData()`, `logPlceEvent()`, `withPlceEvent()` | Shared boundary validation and sanitized ParallelLogger events |
 | [`R/Package.R`](../R/Package.R) | — | Package-level imports (`CovariateData`) |
 
-### Tests & extras
+### Tests
 
 - `tests/testthat/`: 1-to-1 `testthat` (edition 3) unit tests per module (`test-<module>.R`, plus `test-{s,t,x}-learner.R` and `helper-load.R`).
-- [`extras/evaluateGlmnetCvSelection.R`](../extras/evaluateGlmnetCvSelection.R): Maintainer benchmark comparing `lambda.1se` vs `lambda.min` and treatment shrinkage for Ridge S-learners.
 
 ## Dev commands
 
@@ -189,9 +196,6 @@ Rscript -e 'devtools::document()'
 
 # Package check
 Rscript -e 'devtools::check()'
-
-# Maintainer lambda-selector benchmark (writes 600-row CSV)
-Rscript extras/evaluateGlmnetCvSelection.R /path/to/metrics.csv
 
 # Render this overview to HTML (no code execution)
 quarto render .project/overview.qmd --to html

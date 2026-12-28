@@ -1,13 +1,14 @@
 #' Fit a continuous pseudo-outcome meta-model
 #'
 #' @description Fits a linear-regression pseudo-outcome model through the
-#' continuous Gaussian `GlmnetOutcomeModel` adapter.
+#' continuous least-squares `CyclopsLinearMetaModel` adapter.
 #' @param data An open, valid `PlceData` object.
 #' @param settings A `LinearRegressionMetaModelSettings` specification.
 #' @param population A nonempty data frame containing `rowId` and
 #' `pseudoOutcome`.
 #' @param outputDirectory A new or empty directory for model artifacts.
-#' @returns A list containing the fitted adapter and raw glmnet model.
+#' @returns A list containing the fitted adapter (`metaModel`) and raw
+#' `cyclopsFit` model (`fittedModel`).
 #' @keywords internal
 #' @noRd
 fitMetaModel <- function(data, settings, population, outputDirectory) {
@@ -40,28 +41,12 @@ fitMetaModel <- function(data, settings, population, outputDirectory) {
 		)
 	}
 
-	sparseData <- toSparseMatrix(data = data, population = population)
-	if (ncol(sparseData$dataMatrix) < 2L) {
-		rlang::abort("glmnet requires at least two covariate columns.")
-	}
-	outcomeModelSettings <- createGlmnetOutcomeModelSettings(
-		outcomeType = "continuous",
-		alpha = 1,
-		lambda = settings$lambda,
-		nfolds = settings$nfolds,
-		seed = settings$seed
-	)
-	if (is.null(outcomeModelSettings$lambda)) {
-		createGlmnetFolds(y = pseudoOutcome, settings = outcomeModelSettings)
-	}
-	validateOutcomeModelOutputDirectory(outputDirectory = outputDirectory)
-
 	response <- data.frame(
 		rowId = population$rowId,
 		value = pseudoOutcome,
 		stringsAsFactors = FALSE
 	)
-	metaModel <- createOutcomeModel(outcomeModelSettings = outcomeModelSettings)
+	metaModel <- createLinearMetaModel(metaModelSettings = settings)
 	fittedModel <- metaModel$fit(
 		data = data,
 		population = population,

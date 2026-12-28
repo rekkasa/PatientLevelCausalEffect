@@ -89,10 +89,6 @@ makeWeightsModelFixture <- function() {
 }
 
 makeWeightsModelSettings <- function() {
-	PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(lambda = 0.01)
-}
-
-makeWeightsModelPlpSettings <- function() {
 	PatientLevelCausalEffect:::createPlpOutcomeModelSettings(
 		modelSettings = structure(
 			.Data = list(
@@ -120,7 +116,7 @@ testthat::test_that(
 		calls$fitCount <- 0L
 		calls$predictCount <- 0L
 		predictions <- rep(x = c(0, 1, 0.25, 0.75), length.out = nrow(fixture$population))
-		rawModel <- structure(list(name = "weights"), class = "glmnet")
+		rawModel <- structure(list(name = "weights"), class = "plpModel")
 		adapter <- list(
 			fit = function(data, population, outputDirectory) {
 				calls$fitCount <- calls$fitCount + 1L
@@ -138,7 +134,7 @@ testthat::test_that(
 			},
 			isFitted = function() TRUE
 		)
-		class(adapter) <- "GlmnetOutcomeModel"
+		class(adapter) <- "PlpOutcomeModel"
 		events <- character()
 		testthat::local_mocked_bindings(
 			createOutcomeModel = function(outcomeModelSettings) {
@@ -264,7 +260,7 @@ testthat::test_that(
 
 		result <- PatientLevelCausalEffect:::fitWeightsModel(
 			data = fixture$data,
-			settings = makeWeightsModelPlpSettings(),
+			settings = makeWeightsModelSettings(),
 			population = fixture$population,
 			outputDirectory = outputDirectory
 		)
@@ -301,41 +297,6 @@ testthat::test_that(
 			object = result$propensityScores$propensityScore,
 			expected = fixture$population$rowId / 100
 		)
-	}
-)
-
-testthat::test_that(
-	desc = "fitWeightsModel fits and persists a binary glmnet weights model",
-	code = {
-		fixture <- makeWeightsModelFixture()
-		withr::defer(expr = Andromeda::close(fixture$data))
-		outputDirectory <- tempfile(pattern = "weights-model-glmnet-")
-		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-
-		result <- PatientLevelCausalEffect:::fitWeightsModel(
-			data = fixture$data,
-			settings = makeWeightsModelSettings(),
-			population = fixture$population,
-			outputDirectory = outputDirectory
-		)
-
-		artifact <- readRDS(file = file.path(outputDirectory, "model.rds"))
-		predictions <- result$weightsModel$predict(
-			data = fixture$data,
-			population = fixture$population[, "rowId", drop = FALSE]
-		)
-		testthat::expect_s3_class(object = result$weightsModel, class = "GlmnetOutcomeModel")
-		testthat::expect_true(object = result$weightsModel$isFitted())
-		testthat::expect_s3_class(object = result$fittedModel, class = "glmnet")
-		testthat::expect_identical(object = result$fittedModel, expected = artifact$model)
-		testthat::expect_identical(
-			object = result$propensityScores$propensityScore,
-			expected = predictions
-		)
-		testthat::expect_true(object = all(
-			result$propensityScores$propensityScore >= 0 &
-				result$propensityScores$propensityScore <= 1
-		))
 	}
 )
 
@@ -380,13 +341,11 @@ testthat::test_that(
 			testthat::expect_false(object = dir.exists(outputDirectory))
 		}
 		for (invalidSettings in list(
-			PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
-				outcomeType = "continuous",
-				lambda = 0.01
+			structure(
+				.Data = list(backend = "glmnet", outcomeType = "binary"),
+				class = c("GlmnetOutcomeModelSettings", "OutcomeModelSettings")
 			),
-			PatientLevelCausalEffect::createLinearRegressionMetaModelSettings(
-				lambda = 0.01
-			)
+			PatientLevelCausalEffect::createLinearRegressionMetaModelSettings()
 		)) {
 			outputDirectory <- tempfile(pattern = "weights-model-invalid-settings-")
 			testthat::expect_error(
@@ -396,7 +355,7 @@ testthat::test_that(
 					population = fixture$population,
 					outputDirectory = outputDirectory
 				),
-				regexp = "binary|OutcomeModelSettings"
+				regexp = "OutcomeModelSettings"
 			)
 			testthat::expect_false(object = dir.exists(outputDirectory))
 		}
@@ -477,11 +436,11 @@ testthat::test_that(
 		adapter <- list(
 			fit = function(data, population, outputDirectory) {
 				calls$fitCount <- calls$fitCount + 1L
-				structure(list(), class = "glmnet")
+				structure(list(), class = "plpModel")
 			},
 			predict = function(data, population) rep.int(0.5, times = nrow(population))
 		)
-		class(adapter) <- "GlmnetOutcomeModel"
+		class(adapter) <- "PlpOutcomeModel"
 		testthat::local_mocked_bindings(
 			createOutcomeModel = function(outcomeModelSettings) {
 				calls$factoryCount <- calls$factoryCount + 1L
@@ -574,11 +533,11 @@ testthat::test_that(
 		prediction <- NULL
 		adapter <- list(
 			fit = function(data, population, outputDirectory) {
-				structure(list(), class = "glmnet")
+				structure(list(), class = "plpModel")
 			},
 			predict = function(data, population) prediction
 		)
-		class(adapter) <- "GlmnetOutcomeModel"
+		class(adapter) <- "PlpOutcomeModel"
 		testthat::local_mocked_bindings(
 			createOutcomeModel = function(outcomeModelSettings) adapter,
 			.package = "PatientLevelCausalEffect"
@@ -625,7 +584,7 @@ testthat::test_that(
 			fit = function(data, population, outputDirectory) stop(fitFailure),
 			predict = function(data, population) rep.int(0.5, times = nrow(population))
 		)
-		class(failingFitAdapter) <- "GlmnetOutcomeModel"
+		class(failingFitAdapter) <- "PlpOutcomeModel"
 		testthat::local_mocked_bindings(
 			createOutcomeModel = function(outcomeModelSettings) failingFitAdapter,
 			.package = "PatientLevelCausalEffect"
@@ -655,11 +614,11 @@ testthat::test_that(
 		)
 		failingPredictionAdapter <- list(
 			fit = function(data, population, outputDirectory) {
-				structure(list(), class = "glmnet")
+				structure(list(), class = "plpModel")
 			},
 			predict = function(data, population) stop(predictionFailure)
 		)
-		class(failingPredictionAdapter) <- "GlmnetOutcomeModel"
+		class(failingPredictionAdapter) <- "PlpOutcomeModel"
 		testthat::local_mocked_bindings(
 			createOutcomeModel = function(outcomeModelSettings) failingPredictionAdapter,
 			.package = "PatientLevelCausalEffect"
@@ -738,11 +697,11 @@ testthat::test_that(
 		calls$factoryCount <- 0L
 		adapter <- list(
 			fit = function(data, population, outputDirectory) {
-				structure(list(), class = "glmnet")
+				structure(list(), class = "plpModel")
 			},
 			predict = function(data, population) rep.int(0.5, times = nrow(population))
 		)
-		class(adapter) <- "GlmnetOutcomeModel"
+		class(adapter) <- "PlpOutcomeModel"
 		testthat::local_mocked_bindings(
 			createOutcomeModel = function(outcomeModelSettings) {
 				calls$factoryCount <- calls$factoryCount + 1L
@@ -789,18 +748,35 @@ testthat::test_that(
 		)
 		outputDirectory <- tempfile(pattern = "weights-model-persistence-failure-")
 		withr::defer(expr = unlink(outputDirectory, recursive = TRUE))
-		failedDirectory <- outputDirectory
-		realGlmnet <- glmnet::glmnet
+		saveFailure <- structure(
+			.Data = list(message = "savePlpModel failed", call = NULL),
+			class = c("weightsModelSaveError", "error", "condition")
+		)
 		testthat::local_mocked_bindings(
-			glmnet = function(...) {
-				fittedModel <- realGlmnet(...)
-				dir.create(path = file.path(failedDirectory, "model.rds"))
-				fittedModel
+			splitData = function(plpData, population, splitSettings) {
+				list(Train = list(covariateData = plpData$covariateData))
 			},
-			.package = "glmnet"
+			createHyperparameterSettings = function() {
+				structure(list(), class = "hyperparameterSettings")
+			},
+			fitPlp = function(
+				trainData,
+				modelSettings,
+				hyperparameterSettings,
+				analysisId,
+				analysisPath
+			) {
+				structure(list(name = "weights"), class = "plpModel")
+			},
+			savePlpModel = function(plpModel, dirPath) {
+				dir.create(path = dirPath, recursive = TRUE, showWarnings = FALSE)
+				file.create(file.path(dirPath, "partial.rds"))
+				stop(saveFailure)
+			},
+			.package = "PatientLevelPrediction"
 		)
 
-		caught <- suppressWarnings(tryCatch(
+		caught <- tryCatch(
 			expr = PatientLevelCausalEffect:::fitWeightsModel(
 				data = fixture$data,
 				settings = makeWeightsModelSettings(),
@@ -808,11 +784,11 @@ testthat::test_that(
 				outputDirectory = outputDirectory
 			),
 			error = identity
-		))
+		)
 
-		testthat::expect_s3_class(object = caught, class = "error")
+		testthat::expect_identical(object = caught, expected = saveFailure)
 		testthat::expect_true(
-			object = dir.exists(file.path(outputDirectory, "model.rds"))
+			object = file.exists(file.path(outputDirectory, "model", "partial.rds"))
 		)
 		testthat::expect_identical(object = fixture$population, expected = originalPopulation)
 		testthat::expect_identical(

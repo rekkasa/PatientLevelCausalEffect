@@ -34,73 +34,6 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "glmnet specifications preserve defaults and validate all fields",
-	code = {
-		settings <- createGlmnetOutcomeModelSettings()
-		testthat::expect_identical(
-			object = settings,
-			expected = structure(
-				.Data = list(
-					backend = "glmnet", outcomeType = "binary", alpha = 1,
-					lambda = NULL, nfolds = 10L, seed = 1L,
-					lambdaSelection = "lambda.1se"
-				),
-				class = c("GlmnetOutcomeModelSettings", "OutcomeModelSettings")
-			)
-		)
-		for (lambdaSelection in c("lambda.1se", "lambda.min")) {
-			selected <- createGlmnetOutcomeModelSettings(
-				lambdaSelection = lambdaSelection
-			)
-			testthat::expect_identical(
-				object = selected$lambdaSelection,
-				expected = lambdaSelection
-			)
-		}
-		testthat::expect_identical(
-			object = createGlmnetOutcomeModelSettings(
-				"binary", 1, NULL, 10L, 1L, "lambda.min"
-			)$lambdaSelection,
-			expected = "lambda.min"
-		)
-		testthat::expect_identical(
-			object = createGlmnetOutcomeModelSettings(
-				outcomeType = "continuous", alpha = 0, lambda = 0.1, nfolds = 3,
-				seed = 0, lambdaSelection = "lambda.min"
-			)$outcomeType,
-			expected = "continuous"
-		)
-		invalidFields <- list(
-			outcomeType = list(NULL, NA_character_, "other", c("binary", "continuous")),
-			alpha = list(NULL, NA_real_, Inf, -0.1, 1.1, c(0, 1), "1", matrix(1), 1i),
-			lambda = list(NA_real_, Inf, 0, -1, numeric(), c(0.1, 0.2), "1"),
-			nfolds = list(NULL, NA_real_, Inf, 2, 3.5, .Machine$integer.max + 1, "3"),
-			seed = list(NULL, NA_real_, Inf, -1, 1.5, .Machine$integer.max + 1, "1"),
-			lambdaSelection = list(
-				NULL, character(), NA_character_, "", "lambda.m", "Lambda.min",
-				c("lambda.min", "lambda.1se"), 1, TRUE, factor("lambda.min"),
-				matrix("lambda.min"), c(rule = "lambda.min")
-			)
-		)
-		for (field in names(invalidFields)) {
-			for (value in invalidFields[[field]]) {
-				arguments <- stats::setNames(list(value), field)
-				testthat::expect_error(
-					object = do.call(what = createGlmnetOutcomeModelSettings, args = arguments),
-					regexp = field
-				)
-			}
-		}
-		testthat::expect_error(
-			object = createGlmnetOutcomeModelSettings(
-				lambda = 0.1, lambdaSelection = "lambda.m"
-			),
-			regexp = "lambdaSelection must be \"lambda.1se\" or \"lambda.min\""
-		)
-	}
-)
-
-testthat::test_that(
 	desc = "learner settings reject the removed PLP-specific arguments",
 	code = {
 		testthat::expect_error(
@@ -114,7 +47,7 @@ testthat::test_that(
 			),
 			regexp = "unused arguments"
 		)
-		model <- createGlmnetOutcomeModelSettings()
+		model <- createPlpOutcomeModelSettings(modelSettings = makeModelSettings())
 		testthat::expect_error(
 			object = createTLearnerSettings(
 				outcomeId = c(30L, 40L), targetOutcomeModelSettings = model,
@@ -128,106 +61,46 @@ testthat::test_that(
 testthat::test_that(
 	desc = "specification validators reject missing fields and malformed records",
 	code = {
-		specifications <- list(
-			createPlpOutcomeModelSettings(modelSettings = makeModelSettings()),
-			createGlmnetOutcomeModelSettings()
-		)
-		for (settings in specifications) {
-			requiredFields <- if (inherits(x = settings, what = "PlpOutcomeModelSettings")) {
-				names(settings)
-			} else {
-				setdiff(x = names(settings), y = "lambdaSelection")
-			}
-			for (field in requiredFields) {
-				malformed <- settings
-				malformed[[field]] <- NULL
-				testthat::expect_error(
-					object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = malformed),
-					regexp = "missing required fields"
-				)
-			}
+		settings <- createPlpOutcomeModelSettings(modelSettings = makeModelSettings())
+		for (field in c("backend", "modelSettings", "hyperParameterSettings")) {
 			malformed <- settings
-			malformed$backend <- "other"
+			malformed[[field]] <- NULL
+			testthat::expect_error(
+				object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = malformed),
+				regexp = "missing required fields"
+			)
+		}
+		for (backend in c("other", "glmnet")) {
+			malformed <- settings
+			malformed$backend <- backend
 			testthat::expect_error(
 				object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = malformed),
 				regexp = "backend"
 			)
-			malformed <- c(settings, settings["backend"])
-			class(malformed) <- class(settings)
-			testthat::expect_error(
-				object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = malformed),
-				regexp = "OutcomeModelSettings"
-			)
 		}
-		for (settings in list(
-			list(), structure(1, class = "OutcomeModelSettings"),
+		malformed <- c(settings, settings["backend"])
+		class(malformed) <- class(settings)
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = malformed),
+			regexp = "OutcomeModelSettings"
+		)
+		fakeGlmnet <- structure(
+			.Data = list(backend = "glmnet", outcomeType = "binary"),
+			class = c("GlmnetOutcomeModelSettings", "OutcomeModelSettings")
+		)
+		for (invalid in list(
+			list(),
+			structure(1, class = "OutcomeModelSettings"),
+			fakeGlmnet,
 			structure(list(), class = c(
 				"PlpOutcomeModelSettings", "GlmnetOutcomeModelSettings", "OutcomeModelSettings"
 			))
 		)) {
 			testthat::expect_error(
-				object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = settings),
+				object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = invalid),
 				regexp = "OutcomeModelSettings"
 			)
 		}
-	}
-)
-
-testthat::test_that(
-	desc = "glmnet settings preserve legacy absence and reject mutable invalid selectors",
-	code = {
-		settings <- createGlmnetOutcomeModelSettings()
-		legacy <- settings
-		legacy$lambdaSelection <- NULL
-		testthat::expect_false(object = "lambdaSelection" %in% names(legacy))
-		testthat::expect_identical(
-			object = PatientLevelCausalEffect:::validateOutcomeModelSettings(settings = legacy),
-			expected = legacy
-		)
-		explicitNull <- settings
-		explicitNull["lambdaSelection"] <- list(NULL)
-		testthat::expect_true(object = "lambdaSelection" %in% names(explicitNull))
-		testthat::expect_null(object = explicitNull[["lambdaSelection"]])
-		testthat::expect_error(
-			object = PatientLevelCausalEffect:::validateOutcomeModelSettings(
-				settings = explicitNull
-			),
-			regexp = "outcomeModelSettings\\$lambdaSelection must be \"lambda\\.1se\" or \"lambda\\.min\"\\."
-		)
-
-		mutated <- settings
-		mutated$lambdaSelection <- "lambda.m"
-		testthat::expect_error(
-			object = createSLearnerSettings(
-				outcomeId = 30L, outcomeModelSettings = mutated
-			),
-			regexp = "outcomeModelSettings\\$lambdaSelection"
-		)
-		testthat::expect_error(
-			object = createTLearnerSettings(
-				outcomeId = 30L, targetOutcomeModelSettings = mutated,
-				comparatorOutcomeModelSettings = settings
-			),
-			regexp = "targetOutcomeModelSettings\\$lambdaSelection"
-		)
-		testthat::expect_error(
-			object = createTLearnerSettings(
-				outcomeId = 30L, targetOutcomeModelSettings = settings,
-				comparatorOutcomeModelSettings = mutated
-			),
-			regexp = "comparatorOutcomeModelSettings\\$lambdaSelection"
-		)
-		testthat::expect_error(
-			object = createXLearnerSettings(
-				outcomeId = 30L,
-				targetOutcomeModelSettings = settings,
-				comparatorOutcomeModelSettings = settings,
-				weightsModelSettings = mutated,
-				targetMetaModelSettings = createLinearRegressionMetaModelSettings(),
-				comparatorMetaModelSettings = createLinearRegressionMetaModelSettings()
-			),
-			regexp = "weightsModelSettings\\$lambdaSelection"
-		)
 	}
 )
 
@@ -270,10 +143,13 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "T learner settings preserve independent backend specifications",
+	desc = "T learner settings preserve independent PLP specifications",
 	code = {
 		target <- createPlpOutcomeModelSettings(modelSettings = makeModelSettings())
-		comparator <- createGlmnetOutcomeModelSettings()
+		comparator <- createPlpOutcomeModelSettings(
+			modelSettings = makeModelSettings(),
+			hyperParameterSettings = structure(.Data = list(), class = "hyperparameterSettings")
+		)
 		settings <- createTLearnerSettings(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = target,
@@ -289,8 +165,11 @@ testthat::test_that(
 				class = "TLearnerSettings"
 			)
 		)
-		for (invalid in list(list(), makeModelSettings(),
-			createGlmnetOutcomeModelSettings(outcomeType = "continuous"))) {
+		fakeGlmnet <- structure(
+			.Data = list(backend = "glmnet", outcomeType = "binary"),
+			class = c("GlmnetOutcomeModelSettings", "OutcomeModelSettings")
+		)
+		for (invalid in list(list(), makeModelSettings(), fakeGlmnet)) {
 			testthat::expect_error(
 				object = createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = invalid),
 				regexp = "outcomeModelSettings"
@@ -314,7 +193,7 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "linear-regression meta-model settings preserve their contract",
+	desc = "linear-regression meta-model settings preserve their Cyclops contract",
 	code = {
 		settings <- createLinearRegressionMetaModelSettings()
 		testthat::expect_identical(
@@ -322,46 +201,122 @@ testthat::test_that(
 			expected = structure(
 				.Data = list(
 					method = "linearRegression",
-					lambda = NULL,
-					nfolds = 10L,
-					seed = 1L
+					prior = Cyclops::createPrior(priorType = "laplace", useCrossValidation = TRUE),
+					control = Cyclops::createControl(
+						cvType = "auto",
+						fold = 10L,
+						seed = 1L,
+						noiseLevel = "silent"
+					)
 				),
 				class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
 			)
 		)
-		testthat::expect_identical(
-			object = createLinearRegressionMetaModelSettings(
-				lambda = 0.1,
-				nfolds = 3,
-				seed = 0
-			),
-			expected = structure(
-				.Data = list(
-					method = "linearRegression",
-					lambda = 0.1,
-					nfolds = 3L,
-					seed = 0L
-				),
-				class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
+
+		customControl <- Cyclops::createControl(
+			cvType = "auto",
+			fold = 5L,
+			minCVData = 10L,
+			seed = 7L,
+			noiseLevel = "silent"
+		)
+		customPriors <- list(
+			Cyclops::createPrior(priorType = "none", useCrossValidation = FALSE),
+			Cyclops::createPrior(priorType = "laplace", variance = 2, useCrossValidation = FALSE),
+			Cyclops::createPrior(priorType = "normal", variance = 0.5, useCrossValidation = TRUE),
+			Cyclops::createPrior(
+				priorType = "elasticnet",
+				variance = 1,
+				laplaceFraction = 0.5,
+				useCrossValidation = FALSE
 			)
 		)
-		invalidFields <- list(
-			lambda = list(NA_real_, Inf, 0, -1, c(0.1, 0.2), "0.1"),
-			nfolds = list(NULL, NA_real_, Inf, 2, 3.5, .Machine$integer.max + 1, "3"),
-			seed = list(NULL, NA_real_, Inf, -1, 1.5, .Machine$integer.max + 1, "1")
-		)
-		for (field in names(invalidFields)) {
-			for (value in invalidFields[[field]]) {
-				arguments <- stats::setNames(list(value), field)
-				testthat::expect_error(
-					object = do.call(
-						what = createLinearRegressionMetaModelSettings,
-						args = arguments
+		for (prior in customPriors) {
+			customSettings <- createLinearRegressionMetaModelSettings(
+				prior = prior,
+				control = customControl
+			)
+			testthat::expect_identical(
+				object = customSettings,
+				expected = structure(
+					.Data = list(
+						method = "linearRegression",
+						prior = prior,
+						control = customControl
 					),
-					regexp = field
+					class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
 				)
-			}
+			)
 		}
+
+		invalidPriors <- list(
+			NULL,
+			list(priorType = "laplace", useCrossValidation = FALSE),
+			structure(
+				.Data = list(priorType = "laplace", useCrossValidation = FALSE),
+				class = "otherPrior"
+			)
+		)
+		for (priorType in list("ridge", NA_character_, character(), c("laplace", "other"))) {
+			mutated <- Cyclops::createPrior(priorType = "laplace", useCrossValidation = FALSE)
+			mutated$priorType <- priorType
+			invalidPriors <- c(invalidPriors, list(mutated))
+		}
+		for (useCv in list(NA, 1, c(TRUE, FALSE), NULL)) {
+			mutated <- Cyclops::createPrior(priorType = "laplace", useCrossValidation = FALSE)
+			mutated$useCrossValidation <- useCv
+			invalidPriors <- c(invalidPriors, list(mutated))
+		}
+		for (prior in invalidPriors) {
+			testthat::expect_error(
+				object = createLinearRegressionMetaModelSettings(prior = prior),
+				regexp = "metaModelSettings\\$prior is invalid"
+			)
+		}
+
+		noneCvPrior <- Cyclops::createPrior(priorType = "none", useCrossValidation = FALSE)
+		noneCvPrior$useCrossValidation <- TRUE
+		testthat::expect_error(
+			object = createLinearRegressionMetaModelSettings(prior = noneCvPrior),
+			regexp = "useCrossValidation.*none"
+		)
+
+		for (control in list(
+			NULL,
+			list(fold = 5L, minCVData = 10L),
+			structure(.Data = list(fold = 5L, minCVData = 10L), class = "otherControl")
+		)) {
+			testthat::expect_error(
+				object = createLinearRegressionMetaModelSettings(control = control),
+				regexp = "metaModelSettings\\$control is invalid"
+			)
+		}
+
+		cvPrior <- Cyclops::createPrior(priorType = "laplace", useCrossValidation = TRUE)
+		for (fold in list(1, 0, 2.5, NA_real_, Inf, "3", NULL)) {
+			control <- Cyclops::createControl(cvType = "auto", fold = 5L, noiseLevel = "silent")
+			control$fold <- fold
+			testthat::expect_error(
+				object = createLinearRegressionMetaModelSettings(prior = cvPrior, control = control),
+				regexp = "metaModelSettings\\$control\\$fold is invalid"
+			)
+		}
+		for (minCVData in list(0, -1, 1.5, NA_real_, Inf, "10", NULL)) {
+			control <- Cyclops::createControl(cvType = "auto", fold = 5L, noiseLevel = "silent")
+			control$minCVData <- minCVData
+			testthat::expect_error(
+				object = createLinearRegressionMetaModelSettings(prior = cvPrior, control = control),
+				regexp = "metaModelSettings\\$control\\$minCVData is invalid"
+			)
+		}
+
+		fixedControl <- Cyclops::createControl(fold = 1L, minCVData = 0L, noiseLevel = "silent")
+		testthat::expect_silent(
+			createLinearRegressionMetaModelSettings(
+				prior = Cyclops::createPrior(priorType = "none", useCrossValidation = FALSE),
+				control = fixedControl
+			)
+		)
 	}
 )
 
@@ -369,14 +324,16 @@ testthat::test_that(
 	desc = "meta-model validation rejects malformed mutable settings",
 	code = {
 		settings <- createLinearRegressionMetaModelSettings()
-		reordered <- settings[c("seed", "method", "lambda", "nfolds")]
+		reordered <- settings[c("control", "method", "prior")]
 		class(reordered) <- class(settings)
 		testthat::expect_silent(
 			PatientLevelCausalEffect:::validateMetaModelSettings(settings = reordered)
 		)
 
-		missingField <- settings
-		missingField$lambda <- NULL
+		missingPrior <- settings
+		missingPrior$prior <- NULL
+		missingControl <- settings
+		missingControl$control <- NULL
 		unknownField <- settings
 		unknownField$unknown <- TRUE
 		duplicateField <- c(settings, settings["method"])
@@ -393,7 +350,8 @@ testthat::test_that(
 		)
 
 		for (invalid in list(
-			missingField,
+			missingPrior,
+			missingControl,
 			unknownField,
 			duplicateField,
 			invalidMethod,
@@ -617,12 +575,23 @@ testthat::test_that(
 			},
 			.package = "PatientLevelCausalEffect"
 		)
-		targetOutcomeModelSettings <- createGlmnetOutcomeModelSettings()
-		comparatorOutcomeModelSettings <- createPlpOutcomeModelSettings(
+		targetOutcomeModelSettings <- createPlpOutcomeModelSettings(
 			modelSettings = makeModelSettings()
 		)
-		weightsModelSettings <- createGlmnetOutcomeModelSettings()
-		targetMetaModelSettings <- createLinearRegressionMetaModelSettings(lambda = 0.1)
+		comparatorOutcomeModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = makeModelSettings(),
+			hyperParameterSettings = structure(.Data = list(), class = "hyperparameterSettings")
+		)
+		weightsModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = makeModelSettings()
+		)
+		targetMetaModelSettings <- createLinearRegressionMetaModelSettings(
+			prior = Cyclops::createPrior(
+				priorType = "laplace",
+				variance = 1,
+				useCrossValidation = FALSE
+			)
+		)
 		comparatorMetaModelSettings <- createRandomForestMetaModelSettings()
 		inputs <- list(
 			targetOutcomeModelSettings = targetOutcomeModelSettings,
@@ -716,8 +685,14 @@ testthat::test_that(
 			},
 			.package = "PatientLevelCausalEffect"
 		)
-		outcomeModelSettings <- createGlmnetOutcomeModelSettings()
+		outcomeModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = makeModelSettings()
+		)
 		metaModelSettings <- createLinearRegressionMetaModelSettings()
+		fakeGlmnet <- structure(
+			.Data = list(backend = "glmnet", outcomeType = "binary"),
+			class = c("GlmnetOutcomeModelSettings", "OutcomeModelSettings")
+		)
 		arguments <- list(
 			outcomeId = 30L,
 			targetOutcomeModelSettings = outcomeModelSettings,
@@ -745,9 +720,7 @@ testthat::test_that(
 				object = do.call(what = createXLearnerSettings, args = invalidArguments),
 				regexp = argumentName
 			)
-			invalidArguments[[argumentName]] <- createGlmnetOutcomeModelSettings(
-				outcomeType = "continuous"
-			)
+			invalidArguments[[argumentName]] <- fakeGlmnet
 			testthat::expect_error(
 				object = do.call(what = createXLearnerSettings, args = invalidArguments),
 				regexp = argumentName
@@ -777,7 +750,9 @@ testthat::test_that(
 			},
 			.package = "PatientLevelCausalEffect"
 		)
-		outcomeModelSettings <- createGlmnetOutcomeModelSettings()
+		outcomeModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = makeModelSettings()
+		)
 		metaModelSettings <- createLinearRegressionMetaModelSettings()
 		testthat::expect_error(
 			object = createXLearnerSettings(

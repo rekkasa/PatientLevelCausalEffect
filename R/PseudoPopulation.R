@@ -4,10 +4,10 @@
 #'   benefit-oriented pseudo-outcome using target and comparator risk models.
 #' @param data An open, valid `PlceData` object.
 #' @param outcomeId A positive outcome cohort identifier.
-#' @param targetOutcomeModel A fitted binary `GlmnetOutcomeModel` or
-#'   `PlpOutcomeModel` for the target treatment arm.
-#' @param comparatorOutcomeModel A fitted binary `GlmnetOutcomeModel` or
-#'   `PlpOutcomeModel` for the comparator treatment arm.
+#' @param targetOutcomeModel A fitted binary `PlpOutcomeModel` for the target
+#'   treatment arm.
+#' @param comparatorOutcomeModel A fitted binary `PlpOutcomeModel` for the
+#'   comparator treatment arm.
 #' @returns A derived training population with a `pseudoOutcome` column.
 #' @keywords internal
 generatePseudoPopulation <- function(
@@ -22,15 +22,8 @@ generatePseudoPopulation <- function(
 	)
 	for (modelName in names(outcomeModels)) {
 		outcomeModel <- outcomeModels[[modelName]]
-		isGlmnetModel <- inherits(x = outcomeModel, what = "GlmnetOutcomeModel")
-		isPlpModel <- inherits(x = outcomeModel, what = "PlpOutcomeModel")
-		if (isGlmnetModel == isPlpModel) {
-			rlang::abort(
-				paste0(
-					modelName,
-					" must inherit from GlmnetOutcomeModel or PlpOutcomeModel."
-				)
-			)
+		if (!inherits(x = outcomeModel, what = "PlpOutcomeModel")) {
+			rlang::abort(paste0(modelName, " must inherit from PlpOutcomeModel."))
 		}
 		if (!is.function(outcomeModel$isFitted) ||
 			!is.function(outcomeModel$getSettings) ||
@@ -45,7 +38,7 @@ generatePseudoPopulation <- function(
 			settings = modelSettings,
 			argumentName = modelName
 		)
-		if (isPlpModel && !identical(
+		if (!identical(
 			modelSettings$modelSettings$settings$modelType,
 			"binary"
 		)) {

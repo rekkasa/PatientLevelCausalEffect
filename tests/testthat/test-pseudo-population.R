@@ -41,24 +41,17 @@ makePseudoPopulationData <- function() {
 }
 
 makePseudoPopulationOutcomeModel <- function(
-	modelClass,
+	modelClass = "PlpOutcomeModel",
 	predictions,
 	fitted = TRUE,
 	outcomeType = "binary"
 ) {
-	settings <- if (identical(modelClass, "GlmnetOutcomeModel")) {
-		PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
-			outcomeType = outcomeType,
-			lambda = 0.1
+	settings <- PatientLevelCausalEffect:::createPlpOutcomeModelSettings(
+		modelSettings = structure(
+			.Data = list(settings = list(modelType = outcomeType)),
+			class = "modelSettings"
 		)
-	} else {
-		PatientLevelCausalEffect:::createPlpOutcomeModelSettings(
-			modelSettings = structure(
-				.Data = list(settings = list(modelType = outcomeType)),
-				class = "modelSettings"
-			)
-		)
-	}
+	)
 	callState <- new.env(parent = emptyenv())
 	callState$calls <- list()
 	model <- list(
@@ -94,11 +87,11 @@ testthat::test_that(
 		plceData <- makePseudoPopulationData()
 		withr::defer(expr = Andromeda::close(plceData))
 		target <- makePseudoPopulationOutcomeModel(
-			modelClass = "GlmnetOutcomeModel",
+			modelClass = "PlpOutcomeModel",
 			predictions = c(0.3, 0.7, 0.8, 0.4)
 		)
 		comparator <- makePseudoPopulationOutcomeModel(
-			modelClass = "GlmnetOutcomeModel",
+			modelClass = "PlpOutcomeModel",
 			predictions = c(0.6, 0.25, 0.2, 0.9)
 		)
 		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
@@ -171,35 +164,28 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "generatePseudoPopulation accepts supported adapter combinations",
+	desc = "generatePseudoPopulation accepts PlpOutcomeModel adapters",
 	code = {
 		plceData <- makePseudoPopulationData()
 		withr::defer(expr = Andromeda::close(plceData))
-		modelClasses <- list(
-			c("GlmnetOutcomeModel", "GlmnetOutcomeModel"),
-			c("PlpOutcomeModel", "PlpOutcomeModel"),
-			c("GlmnetOutcomeModel", "PlpOutcomeModel")
+		target <- makePseudoPopulationOutcomeModel(
+			modelClass = "PlpOutcomeModel",
+			predictions = rep(0.4, 4L)
 		)
-		for (classes in modelClasses) {
-			target <- makePseudoPopulationOutcomeModel(
-				modelClass = classes[[1L]],
-				predictions = rep(0.4, 4L)
-			)
-			comparator <- makePseudoPopulationOutcomeModel(
-				modelClass = classes[[2L]],
-				predictions = rep(0.6, 4L)
-			)
-			result <- PatientLevelCausalEffect:::generatePseudoPopulation(
-				data = plceData,
-				outcomeId = 30L,
-				targetOutcomeModel = target$model,
-				comparatorOutcomeModel = comparator$model
-			)
-			testthat::expect_s3_class(object = result, class = "data.frame")
-			testthat::expect_true(
-				object = all(result$pseudoOutcome >= -1 & result$pseudoOutcome <= 1)
-			)
-		}
+		comparator <- makePseudoPopulationOutcomeModel(
+			modelClass = "PlpOutcomeModel",
+			predictions = rep(0.6, 4L)
+		)
+		result <- PatientLevelCausalEffect:::generatePseudoPopulation(
+			data = plceData,
+			outcomeId = 30L,
+			targetOutcomeModel = target$model,
+			comparatorOutcomeModel = comparator$model
+		)
+		testthat::expect_s3_class(object = result, class = "data.frame")
+		testthat::expect_true(
+			object = all(result$pseudoOutcome >= -1 & result$pseudoOutcome <= 1)
+		)
 	}
 )
 
@@ -209,7 +195,7 @@ testthat::test_that(
 		plceData <- makePseudoPopulationData()
 		withr::defer(expr = Andromeda::close(plceData))
 		target <- makePseudoPopulationOutcomeModel(
-			modelClass = "GlmnetOutcomeModel",
+			modelClass = "PlpOutcomeModel",
 			predictions = c(1, 0.5, 0.5, 0)
 		)
 		comparator <- makePseudoPopulationOutcomeModel(
@@ -237,7 +223,7 @@ testthat::test_that(
 		plceData <- makePseudoPopulationData()
 		withr::defer(expr = Andromeda::close(plceData))
 		target <- makePseudoPopulationOutcomeModel(
-			modelClass = "GlmnetOutcomeModel",
+			modelClass = "PlpOutcomeModel",
 			predictions = rep(0.4, 4L)
 		)
 		comparator <- makePseudoPopulationOutcomeModel(
@@ -274,23 +260,36 @@ testthat::test_that(
 				comparatorOutcomeModel = comparator$model
 			)
 		)
-		for (rawModel in list(
-			structure(list(), class = "glmnet"),
-			structure(list(), class = "cv.glmnet"),
-			structure(list(), class = "plpModel")
+		fakeGlmnetModel <- makePseudoPopulationOutcomeModel(
+			modelClass = "GlmnetOutcomeModel",
+			predictions = rep(0.4, 4L)
+		)$model
+		for (invalidModel in list(
+			structure(list(), class = "plpModel"),
+			structure(list(), class = "cyclopsFit"),
+			fakeGlmnetModel
 		)) {
 			testthat::expect_error(
 				object = PatientLevelCausalEffect:::generatePseudoPopulation(
 					data = plceData,
 					outcomeId = 30L,
-					targetOutcomeModel = rawModel,
+					targetOutcomeModel = invalidModel,
 					comparatorOutcomeModel = comparator$model
 				),
-				regexp = "targetOutcomeModel"
+				regexp = "targetOutcomeModel must inherit from PlpOutcomeModel"
+			)
+			testthat::expect_error(
+				object = PatientLevelCausalEffect:::generatePseudoPopulation(
+					data = plceData,
+					outcomeId = 30L,
+					targetOutcomeModel = target$model,
+					comparatorOutcomeModel = invalidModel
+				),
+				regexp = "comparatorOutcomeModel must inherit from PlpOutcomeModel"
 			)
 		}
 		unfitted <- makePseudoPopulationOutcomeModel(
-			modelClass = "GlmnetOutcomeModel",
+			modelClass = "PlpOutcomeModel",
 			predictions = rep(0.4, 4L),
 			fitted = FALSE
 		)
@@ -304,7 +303,7 @@ testthat::test_that(
 			regexp = "Call fit"
 		)
 		continuous <- makePseudoPopulationOutcomeModel(
-			modelClass = "GlmnetOutcomeModel",
+			modelClass = "PlpOutcomeModel",
 			predictions = rep(0.4, 4L),
 			outcomeType = "continuous"
 		)
@@ -354,7 +353,7 @@ testthat::test_that(
 		)
 		for (predictions in invalidPredictions) {
 			target <- makePseudoPopulationOutcomeModel(
-				modelClass = "GlmnetOutcomeModel",
+				modelClass = "PlpOutcomeModel",
 				predictions = predictions
 			)
 			testthat::expect_error(
@@ -368,7 +367,7 @@ testthat::test_that(
 			)
 		}
 		target <- makePseudoPopulationOutcomeModel(
-			modelClass = "GlmnetOutcomeModel",
+			modelClass = "PlpOutcomeModel",
 			predictions = rep(0.4, 4L)
 		)
 		target$model$predict <- function(data, population) {
@@ -384,7 +383,7 @@ testthat::test_that(
 			regexp = "Feature schema mismatch"
 		)
 		target <- makePseudoPopulationOutcomeModel(
-			modelClass = "GlmnetOutcomeModel",
+			modelClass = "PlpOutcomeModel",
 			predictions = rep(0.4, 4L)
 		)
 		comparator$model$predict <- function(data, population) {
@@ -412,7 +411,7 @@ testthat::test_that(
 		studySettings$minTimeAtRisk <- 100L
 		plceData@studySettings <- studySettings
 		target <- makePseudoPopulationOutcomeModel(
-			modelClass = "GlmnetOutcomeModel",
+			modelClass = "PlpOutcomeModel",
 			predictions = rep(0.4, 4L)
 		)
 		comparator <- makePseudoPopulationOutcomeModel(

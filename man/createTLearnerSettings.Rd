@@ -26,8 +26,12 @@ Create binary T-learner settings
 \examples{
 settings <- createTLearnerSettings(
 	outcomeId = 30L,
-	targetOutcomeModelSettings = createGlmnetOutcomeModelSettings(),
-	comparatorOutcomeModelSettings = createGlmnetOutcomeModelSettings()
+	targetOutcomeModelSettings = createPlpOutcomeModelSettings(
+		modelSettings = PatientLevelPrediction::setLassoLogisticRegression()
+	),
+	comparatorOutcomeModelSettings = createPlpOutcomeModelSettings(
+		modelSettings = PatientLevelPrediction::setLassoLogisticRegression()
+	)
 )
 stopifnot(inherits(x = settings, what = "TLearnerSettings"))
 }

@@ -792,9 +792,10 @@ newConfiguredLearner <- function(learnerClass, plceSettings) {
 #' @returns A configured, unfitted `SLearner`, `TLearner`, or `XLearner` R6 object.
 #' @details S-learners fit one model with a treatment covariate; T-learners fit
 #'   separate target and comparator outcome models; X-learners fit arm-specific
-#'   outcome models, a propensity weights model, and Gaussian lasso meta-models
-#'   on arm-specific pseudo-outcomes (random-forest meta-model fitting is not
-#'   yet supported). Adapters save fitted models and normalize binary
+#'   outcome models, a propensity weights model, and Cyclops linear-regression
+#'   meta-models on arm-specific pseudo-outcomes (random-forest meta-model
+#'   fitting is not yet supported). Adapters save fitted models and normalize
+#'   binary
 #'   predictions to probabilities. `getModel()` returns the raw fitted backend
 #'   model for S-learners, a named `target`/`comparator` list for T-learners,
 #'   or a named `targetOutcome`/`comparatorOutcome`/`weights`/`targetMeta`/
@@ -804,7 +805,9 @@ newConfiguredLearner <- function(learnerClass, plceSettings) {
 #' @examples
 #' settings <- createSLearnerSettings(
 #' 	outcomeId = 30L,
-#' 	outcomeModelSettings = createGlmnetOutcomeModelSettings()
+#' 	outcomeModelSettings = createPlpOutcomeModelSettings(
+#' 		modelSettings = PatientLevelPrediction::setLassoLogisticRegression()
+#' 	)
 #' )
 #' learner <- createPlceLearner(plceSettings = settings)
 #' stopifnot(!learner$isFitted())

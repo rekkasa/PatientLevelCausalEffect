@@ -69,9 +69,113 @@ makeXLearnerTestData <- function() {
 	)
 }
 
+makeXLearnerIntegrationData <- function(rowsPerArm = 100L) {
+	totalRows <- rowsPerArm * 2L
+	# Interleave target/comparator and permute row IDs so order is non-sorted.
+	rowIds <- as.numeric(withr::with_seed(seed = 42L, code = sample.int(n = totalRows)))
+	treatment <- rep(x = c(1L, 0L), times = rowsPerArm)
+	feature101 <- round(
+		withr::with_seed(seed = 123L, code = stats::rnorm(n = totalRows, mean = 0, sd = 0.7)),
+		digits = 3L
+	)
+	feature102 <- round(
+		withr::with_seed(seed = 456L, code = stats::rnorm(n = totalRows, mean = 0, sd = 0.7)) +
+			0.6 * (treatment - 0.5),
+		digits = 3L
+	)
+	linearPredictor <- ifelse(
+		test = treatment == 1L,
+		yes = -0.1 + 0.7 * feature101 - 0.2 * feature102,
+		no = 0.1 - 0.3 * feature101 + 0.6 * feature102
+	)
+	outcomeCount <- withr::with_seed(
+		seed = 789L,
+		code = stats::rbinom(
+			n = totalRows,
+			size = 1L,
+			prob = stats::plogis(linearPredictor)
+		)
+	)
+	covariateData <- FeatureExtraction::createEmptyCovariateData(
+		cohortIds = 1L,
+		aggregated = FALSE,
+		temporal = FALSE
+	)
+	covariateData$covariates <- data.frame(
+		rowId = rep.int(rowIds, times = 2L),
+		covariateId = rep(x = c(101L, 102L), each = totalRows),
+		covariateValue = c(feature101, feature102),
+		stringsAsFactors = FALSE
+	)
+	covariateData$covariateRef <- data.frame(
+		covariateId = c(101L, 102L),
+		covariateName = c("Feature 101", "Feature 102"),
+		analysisId = c(1L, 1L),
+		conceptId = c(0, 0),
+		stringsAsFactors = FALSE
+	)
+	covariateData$analysisRef <- data.frame(
+		analysisId = 1L,
+		analysisName = "Baseline",
+		domainId = "Measurement",
+		startDay = -30L,
+		endDay = -1L,
+		isBinary = "N",
+		missingMeansZero = "Y",
+		stringsAsFactors = FALSE
+	)
+	population <- data.frame(
+		rowId = rowIds,
+		subjectId = rowIds + 1000L,
+		treatment = treatment,
+		cohortDefinitionId = ifelse(
+			test = treatment == 1L,
+			yes = 10L,
+			no = 20L
+		),
+		indexDate = as.Date(rep.int("2020-01-01", times = totalRows)),
+		cohortEndDate = as.Date(rep.int("2020-01-20", times = totalRows)),
+		observationPeriodStartDate = as.Date(
+			rep.int("2019-01-01", times = totalRows)
+		),
+		observationPeriodEndDate = as.Date(
+			rep.int("2020-01-31", times = totalRows)
+		),
+		followUpEndDate = as.Date(rep.int("2020-01-20", times = totalRows)),
+		stringsAsFactors = FALSE
+	)
+	outcomeRowIds <- rowIds[outcomeCount == 1L]
+	outcomes <- data.frame(
+		rowId = outcomeRowIds,
+		outcomeId = rep.int(30L, times = length(outcomeRowIds)),
+		outcomeDate = as.Date(rep.int("2020-01-06", times = length(outcomeRowIds))),
+		daysToEvent = rep.int(5L, times = length(outcomeRowIds)),
+		stringsAsFactors = FALSE
+	)
+	PatientLevelCausalEffect:::newPlceData(
+		covariateData = covariateData,
+		population = population,
+		outcomes = outcomes,
+		studySettings = createPlceStudySettings(
+			targetId = 10L,
+			comparatorId = 20L,
+			outcomeIds = 30L,
+			riskWindowEnd = 14L
+		)
+	)
+}
+
 makeXLearnerTestSettings <- function() {
-	outcomeModelSettings <- createGlmnetOutcomeModelSettings(lambda = 0.1)
-	metaModelSettings <- createLinearRegressionMetaModelSettings(lambda = 0.1)
+	outcomeModelSettings <- createPlpOutcomeModelSettings(
+		modelSettings = PatientLevelPrediction::setLassoLogisticRegression(seed = 1L)
+	)
+	metaModelSettings <- createLinearRegressionMetaModelSettings(
+		prior = Cyclops::createPrior(
+			priorType = "laplace",
+			variance = 1,
+			useCrossValidation = FALSE
+		)
+	)
 	createXLearnerSettings(
 		outcomeId = 30L,
 		targetOutcomeModelSettings = outcomeModelSettings,
@@ -165,7 +269,7 @@ makeXLearnerTestAdapter <- function(component, state) {
 			state$runNumber <- state$runNumber + 1L
 			rawModel <- structure(
 				.Data = list(component = component, run = state$runNumber),
-				class = "glmnet"
+				class = "plpModel"
 			)
 			state$rawModels[[component]] <- rawModel
 			fitted <<- TRUE
@@ -181,7 +285,7 @@ makeXLearnerTestAdapter <- function(component, state) {
 		},
 		isFitted = function() fitted
 	)
-	class(adapter) <- "GlmnetOutcomeModel"
+	class(adapter) <- "PlpOutcomeModel"
 	adapter
 }
 
@@ -220,11 +324,11 @@ mockXLearnerDependencies <- function(state) {
 					state = state
 				)
 			}
-			class(weightsModel) <- "GlmnetOutcomeModel"
+			class(weightsModel) <- "PlpOutcomeModel"
 			state$runNumber <- state$runNumber + 1L
 			fittedModel <- structure(
 				.Data = list(component = "weights", run = state$runNumber),
-				class = "glmnet"
+				class = "plpModel"
 			)
 			state$rawModels$weights <- fittedModel
 			if (identical(state$failureStage, "propensityScores")) {
@@ -294,11 +398,11 @@ mockXLearnerDependencies <- function(state) {
 					state = state
 				)
 			}
-			class(metaModel) <- "GlmnetOutcomeModel"
+			class(metaModel) <- "CyclopsLinearMetaModel"
 			state$runNumber <- state$runNumber + 1L
 			fittedModel <- structure(
 				.Data = list(component = component, run = state$runNumber),
-				class = "glmnet"
+				class = "cyclopsFit"
 			)
 			state$rawModels[[component]] <- fittedModel
 			list(metaModel = metaModel, fittedModel = fittedModel)
@@ -555,12 +659,27 @@ testthat::test_that(
 )
 
 testthat::test_that(
-	desc = "XLearner fits and persists all glmnet model components",
+	desc = "XLearner fits and persists all PLP and Cyclops model components",
 	code = {
-		plceData <- makeXLearnerTestData()
+		plceData <- makeXLearnerIntegrationData(rowsPerArm = 100L)
 		withr::defer(expr = Andromeda::close(plceData))
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(
+			plceData@population
+		)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(
+			plceData$covariates
+		)
+		originalReference <- PatientLevelCausalEffect:::collectTable(
+			plceData$covariateRef
+		)
+		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(
+			plceData$analysisRef
+		)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(
+			plceData@outcomes
+		)
 		learner <- createPlceLearner(plceSettings = makeXLearnerTestSettings())
-		outputDirectory <- tempfile(pattern = "x-learner-glmnet-")
+		outputDirectory <- tempfile(pattern = "x-learner-plp-cyclops-")
 		withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
 
 		suppressWarnings(learner$fit(data = plceData, outputDirectory = outputDirectory))
@@ -577,27 +696,22 @@ testthat::test_that(
 				"comparatorMeta"
 			)
 		)
-		testthat::expect_true(object = all(vapply(
-			X = models,
-			FUN = inherits,
-			FUN.VALUE = logical(1L),
-			what = "glmnet"
-		)))
+		testthat::expect_s3_class(object = models$targetOutcome, class = "plpModel")
+		testthat::expect_s3_class(object = models$comparatorOutcome, class = "plpModel")
+		testthat::expect_s3_class(object = models$weights, class = "plpModel")
+		testthat::expect_s3_class(object = models$targetMeta, class = "cyclopsFit")
+		testthat::expect_s3_class(object = models$comparatorMeta, class = "cyclopsFit")
+		testthat::expect_true(object = all(dir.exists(c(
+			file.path(outputDirectory, "target", "model"),
+			file.path(outputDirectory, "comparator", "model"),
+			file.path(outputDirectory, "weights", "model")
+		))))
 		testthat::expect_true(object = all(file.exists(c(
-			file.path(outputDirectory, "target", "model.rds"),
-			file.path(outputDirectory, "comparator", "model.rds"),
-			file.path(outputDirectory, "weights", "model.rds"),
 			file.path(outputDirectory, "target-meta", "model.rds"),
 			file.path(outputDirectory, "comparator-meta", "model.rds")
 		))))
 
-		originalCovariates <- PatientLevelCausalEffect:::collectTable(
-			plceData$covariates
-		)
-		originalReference <- PatientLevelCausalEffect:::collectTable(
-			plceData$covariateRef
-		)
-		fittedReferenceData <- makeXLearnerTestData()
+		fittedReferenceData <- makeXLearnerIntegrationData(rowsPerArm = 100L)
 		withr::defer(expr = Andromeda::close(fittedReferenceData))
 		fittedReferenceCovariates <- PatientLevelCausalEffect:::collectTable(
 			fittedReferenceData$covariates
@@ -607,7 +721,7 @@ testthat::test_that(
 			,
 			drop = FALSE
 		]
-		changedData <- makeXLearnerTestData()
+		changedData <- makeXLearnerIntegrationData(rowsPerArm = 100L)
 		withr::defer(expr = Andromeda::close(changedData))
 		changedCovariates <- PatientLevelCausalEffect:::collectTable(
 			changedData$covariates
@@ -639,9 +753,10 @@ testthat::test_that(
 			sharedReference,
 			extraReference
 		)
+		requestedRowIds <- originalPopulation$rowId[c(65L, 5L, 42L, 18L)]
 		population <- data.frame(
-			rowId = c(8, 5, 2),
-			extra = c("first", "second", "third"),
+			rowId = requestedRowIds,
+			extra = c("first", "second", "third", "fourth"),
 			stringsAsFactors = FALSE
 		)
 		fittedReferenceResult <- learner$predict(
@@ -654,8 +769,31 @@ testthat::test_that(
 		)
 		testthat::expect_equal(object = changedResult, expected = fittedReferenceResult)
 		testthat::expect_identical(
+			object = names(changedResult),
+			expected = c("rowId", "tau_0", "tau_1", "weight", "plce")
+		)
+		testthat::expect_identical(
 			object = changedResult$rowId,
 			expected = population$rowId
+		)
+		testthat::expect_equal(
+			object = changedResult$plce,
+			expected = changedResult$weight * changedResult$tau_0 +
+				(1 - changedResult$weight) * changedResult$tau_1
+		)
+		testthat::expect_true(object = all(is.finite(changedResult$plce)))
+		testthat::expect_true(object = all(
+			changedResult$weight >= 0 & changedResult$weight <= 1
+		))
+		testthat::expect_true(object = all(
+			changedResult$tau_0 >= -1 & changedResult$tau_0 <= 1
+		))
+		testthat::expect_true(object = all(
+			changedResult$tau_1 >= -1 & changedResult$tau_1 <= 1
+		))
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData@population),
+			expected = originalPopulation
 		)
 		testthat::expect_identical(
 			object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
@@ -664,6 +802,14 @@ testthat::test_that(
 		testthat::expect_identical(
 			object = PatientLevelCausalEffect:::collectTable(plceData$covariateRef),
 			expected = originalReference
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData$analysisRef),
+			expected = originalAnalysisRef
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(plceData@outcomes),
+			expected = originalOutcomes
 		)
 	}
 )

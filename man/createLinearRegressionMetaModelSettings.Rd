@@ -4,14 +4,19 @@
 \alias{createLinearRegressionMetaModelSettings}
 \title{Create linear-regression meta-model settings}
 \usage{
-createLinearRegressionMetaModelSettings(lambda = NULL, nfolds = 10L, seed = 1L)
+createLinearRegressionMetaModelSettings(
+  prior = Cyclops::createPrior(priorType = "laplace", useCrossValidation = TRUE),
+  control = Cyclops::createControl(cvType = "auto", fold = 10L, seed = 1L, noiseLevel =
+    "silent")
+)
 }
 \arguments{
-\item{lambda}{Optional positive penalty. \code{NULL} uses cross-validation.}
+\item{prior}{A \code{cyclopsPrior} object created by \code{\link[Cyclops:createPrior]{Cyclops::createPrior()}}.
+Supported prior types are \code{"none"}, \code{"laplace"}, \code{"normal"}, and
+\code{"elasticnet"}.}
 
-\item{nfolds}{Number of cross-validation folds, at least three.}
-
-\item{seed}{Nonnegative integer random seed.}
+\item{control}{A \code{cyclopsControl} object created by
+\code{\link[Cyclops:createControl]{Cyclops::createControl()}}.}
 }
 \value{
 A \code{LinearRegressionMetaModelSettings} and \code{MetaModelSettings} list.

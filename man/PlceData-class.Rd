@@ -21,3 +21,4 @@ covariate row IDs reference the population row IDs.
 
 \item{\code{studySettings}}{A \code{PlceStudySettings} object.}
 }}
+

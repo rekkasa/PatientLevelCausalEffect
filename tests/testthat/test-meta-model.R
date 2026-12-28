@@ -76,7 +76,7 @@ metaModelTestDirectory <- function(envir = parent.frame()) {
 }
 
 testthat::test_that(
-	desc = "fitMetaModel fits an ordered continuous linear glmnet model",
+	desc = "fitMetaModel fits an ordered continuous Cyclops linear model",
 	code = {
 		fixture <- makeMetaModelFixture()
 		withr::defer(expr = Andromeda::close(fixture$data))
@@ -84,10 +84,13 @@ testthat::test_that(
 		originalCovariates <- PatientLevelCausalEffect:::collectTable(
 			fixture$data$covariates
 		)
-		settings <- PatientLevelCausalEffect:::createLinearRegressionMetaModelSettings(
-			lambda = 0.05,
-			nfolds = 3L,
-			seed = 17L
+		settings <- PatientLevelCausalEffect::createLinearRegressionMetaModelSettings(
+			prior = Cyclops::createPrior(
+				priorType = "laplace",
+				variance = 1,
+				useCrossValidation = FALSE
+			),
+			control = Cyclops::createControl(noiseLevel = "silent")
 		)
 		originalSettings <- settings
 		outputDirectory <- metaModelTestDirectory()
@@ -104,38 +107,53 @@ testthat::test_that(
 			object = names(result),
 			expected = c("metaModel", "fittedModel")
 		)
-		testthat::expect_s3_class(object = result$metaModel, class = "GlmnetOutcomeModel")
-		testthat::expect_s3_class(object = result$fittedModel, class = "glmnet")
+		testthat::expect_s3_class(
+			object = result$metaModel,
+			class = "CyclopsLinearMetaModel"
+		)
+		testthat::expect_s3_class(object = result$fittedModel, class = "cyclopsFit")
+		testthat::expect_identical(
+			object = result$fittedModel$return_flag,
+			expected = "SUCCESS"
+		)
 		testthat::expect_true(object = result$metaModel$isFitted())
 		testthat::expect_identical(
 			object = result$metaModel$getSettings(),
-			expected = PatientLevelCausalEffect:::createGlmnetOutcomeModelSettings(
-				outcomeType = "continuous",
-				alpha = 1,
-				lambda = 0.05,
-				nfolds = 3L,
-				seed = 17L
+			expected = settings
+		)
+		testthat::expect_s3_class(object = artifact$model, class = "cyclopsFit")
+		testthat::expect_identical(
+			object = artifact$model$return_flag,
+			expected = "SUCCESS"
+		)
+		testthat::expect_identical(
+			object = stats::coef(artifact$model),
+			expected = stats::coef(result$fittedModel)
+		)
+		testthat::expect_identical(object = artifact$outcomeType, expected = "continuous")
+
+		rawPredictions <- stats::predict(
+			object = result$fittedModel,
+			newOutcomes = data.frame(
+				rowId = as.numeric(fixture$population$rowId),
+				stringsAsFactors = FALSE
+			),
+			newCovariates = PatientLevelCausalEffect:::extractCyclopsCovariates(
+				data = fixture$data,
+				population = fixture$population,
+				featureSchema = artifact$featureSchema
 			)
 		)
-		testthat::expect_identical(object = artifact$model, expected = result$fittedModel)
+		expectedPredictions <- PatientLevelCausalEffect:::alignCyclopsPredictions(
+			predictions = rawPredictions,
+			requestedRowIds = fixture$population$rowId
+		)
 		testthat::expect_equal(
 			object = result$metaModel$predict(
 				data = fixture$data,
 				population = fixture$population[, "rowId", drop = FALSE]
 			),
-			expected = as.numeric(stats::predict(
-				object = result$fittedModel,
-				newx = {
-					x <- PatientLevelCausalEffect::toSparseMatrix(
-						data = fixture$data,
-						population = fixture$population
-					)$dataMatrix
-					colnames(x) <- c("101", "102")
-					x
-				},
-				s = settings$lambda,
-				type = "response"
-			))
+			expected = expectedPredictions
 		)
 		testthat::expect_identical(object = fixture$population, expected = originalPopulation)
 		testthat::expect_identical(object = settings, expected = originalSettings)
@@ -162,10 +180,18 @@ testthat::test_that(
 	code = {
 		fixture <- makeMetaModelFixture()
 		withr::defer(expr = Andromeda::close(fixture$data))
-		settings <- PatientLevelCausalEffect:::createLinearRegressionMetaModelSettings(
-			lambda = NULL,
-			nfolds = 3L,
-			seed = 11L
+		settings <- PatientLevelCausalEffect::createLinearRegressionMetaModelSettings(
+			prior = Cyclops::createPrior(
+				priorType = "laplace",
+				useCrossValidation = TRUE
+			),
+			control = Cyclops::createControl(
+				cvType = "auto",
+				fold = 3L,
+				minCVData = 3L,
+				seed = 11L,
+				noiseLevel = "silent"
+			)
 		)
 		outputDirectory <- metaModelTestDirectory()
 
@@ -176,10 +202,20 @@ testthat::test_that(
 			outputDirectory = outputDirectory
 		)
 
-		testthat::expect_s3_class(object = result$fittedModel, class = "cv.glmnet")
+		testthat::expect_s3_class(object = result$fittedModel, class = "cyclopsFit")
 		testthat::expect_identical(
-			object = readRDS(file = file.path(outputDirectory, "model.rds"))$selectedLambda,
-			expected = result$fittedModel$lambda.1se
+			object = result$fittedModel$return_flag,
+			expected = "SUCCESS"
+		)
+		artifact <- readRDS(file = file.path(outputDirectory, "model.rds"))
+		testthat::expect_s3_class(object = artifact$model, class = "cyclopsFit")
+		testthat::expect_identical(
+			object = artifact$model$return_flag,
+			expected = "SUCCESS"
+		)
+		testthat::expect_identical(
+			object = stats::coef(artifact$model),
+			expected = stats::coef(result$fittedModel)
 		)
 	}
 )
@@ -189,8 +225,13 @@ testthat::test_that(
 	code = {
 		fixture <- makeMetaModelFixture()
 		withr::defer(expr = Andromeda::close(fixture$data))
-		settings <- PatientLevelCausalEffect:::createLinearRegressionMetaModelSettings(
-			lambda = 0.05
+		settings <- PatientLevelCausalEffect::createLinearRegressionMetaModelSettings(
+			prior = Cyclops::createPrior(
+				priorType = "laplace",
+				variance = 1,
+				useCrossValidation = FALSE
+			),
+			control = Cyclops::createControl(noiseLevel = "silent")
 		)
 		invalidPopulations <- list(
 			notDataFrame = list(rowId = 1, pseudoOutcome = 0),
@@ -262,47 +303,48 @@ testthat::test_that(
 			)
 			testthat::expect_false(object = dir.exists(outputDirectory))
 		}
-		invalidSettings <- settings
-		invalidSettings$lambda <- 0
+		invalidPriorSettings <- settings
+		invalidPriorSettings$prior <- list()
 		outputDirectory <- tempfile(pattern = "meta-model-invalid-settings-")
 		testthat::expect_error(
 			object = PatientLevelCausalEffect:::fitMetaModel(
 				data = fixture$data,
-				settings = invalidSettings,
+				settings = invalidPriorSettings,
 				population = fixture$population,
 				outputDirectory = outputDirectory
 			),
-			regexp = "lambda"
+			regexp = "prior"
 		)
 		testthat::expect_false(object = dir.exists(outputDirectory))
 
-		invalidNfolds <- settings
-		invalidNfolds$nfolds <- 2L
-		invalidSeed <- settings
-		invalidSeed$seed <- -1L
-		for (invalidSettings in list(invalidNfolds, invalidSeed)) {
-			outputDirectory <- tempfile(pattern = "meta-model-invalid-settings-")
-			testthat::expect_error(
-				object = PatientLevelCausalEffect:::fitMetaModel(
-					data = fixture$data,
-					settings = invalidSettings,
-					population = fixture$population,
-					outputDirectory = outputDirectory
-				),
-				regexp = "nfolds|seed"
-			)
-			testthat::expect_false(object = dir.exists(outputDirectory))
-		}
+		invalidControlSettings <- settings
+		invalidControlSettings$control <- list()
+		outputDirectory <- tempfile(pattern = "meta-model-invalid-settings-")
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::fitMetaModel(
+				data = fixture$data,
+				settings = invalidControlSettings,
+				population = fixture$population,
+				outputDirectory = outputDirectory
+			),
+			regexp = "control"
+		)
+		testthat::expect_false(object = dir.exists(outputDirectory))
 	}
 )
 
 testthat::test_that(
-	desc = "fitMetaModel rejects invalid data and insufficient covariates",
+	desc = "fitMetaModel rejects invalid data and fits single-covariate designs",
 	code = {
 		fixture <- makeMetaModelFixture()
 		withr::defer(expr = try(Andromeda::close(fixture$data), silent = TRUE))
-		settings <- PatientLevelCausalEffect:::createLinearRegressionMetaModelSettings(
-			lambda = 0.05
+		settings <- PatientLevelCausalEffect::createLinearRegressionMetaModelSettings(
+			prior = Cyclops::createPrior(
+				priorType = "laplace",
+				variance = 1,
+				useCrossValidation = FALSE
+			),
+			control = Cyclops::createControl(noiseLevel = "silent")
 		)
 
 		invalidDataDirectory <- tempfile(pattern = "meta-model-invalid-data-")
@@ -343,17 +385,19 @@ testthat::test_that(
 			,
 			drop = FALSE
 		]
-		oneFeatureDirectory <- tempfile(pattern = "meta-model-one-feature-")
-		testthat::expect_error(
-			object = PatientLevelCausalEffect:::fitMetaModel(
-				data = oneFeatureFixture$data,
-				settings = settings,
-				population = oneFeatureFixture$population,
-				outputDirectory = oneFeatureDirectory
-			),
-			regexp = "at least two"
+		oneFeatureDirectory <- metaModelTestDirectory()
+		result <- PatientLevelCausalEffect:::fitMetaModel(
+			data = oneFeatureFixture$data,
+			settings = settings,
+			population = oneFeatureFixture$population,
+			outputDirectory = oneFeatureDirectory
 		)
-		testthat::expect_false(object = dir.exists(oneFeatureDirectory))
+		testthat::expect_s3_class(object = result$fittedModel, class = "cyclopsFit")
+		testthat::expect_identical(
+			object = result$fittedModel$return_flag,
+			expected = "SUCCESS"
+		)
+		testthat::expect_true(object = file.exists(file.path(oneFeatureDirectory, "model.rds")))
 	}
 )
 
@@ -362,8 +406,13 @@ testthat::test_that(
 	code = {
 		fixture <- makeMetaModelFixture()
 		withr::defer(expr = Andromeda::close(fixture$data))
-		settings <- PatientLevelCausalEffect:::createLinearRegressionMetaModelSettings(
-			lambda = 0.05
+		settings <- PatientLevelCausalEffect::createLinearRegressionMetaModelSettings(
+			prior = Cyclops::createPrior(
+				priorType = "laplace",
+				variance = 1,
+				useCrossValidation = FALSE
+			),
+			control = Cyclops::createControl(noiseLevel = "silent")
 		)
 		filePath <- tempfile(pattern = "meta-model-file-")
 		file.create(filePath)
@@ -395,11 +444,11 @@ testthat::test_that(
 		testthat::expect_identical(object = readLines(existingFile), expected = "preserve")
 
 		adapter <- list(
-			fit = function(...) structure(list(), class = "glmnet"),
+			fit = function(...) structure(list(), class = "cyclopsFit"),
 			isFitted = function() FALSE
 		)
 		testthat::local_mocked_bindings(
-			createOutcomeModel = function(outcomeModelSettings) adapter,
+			createLinearMetaModel = function(metaModelSettings) adapter,
 			.package = "PatientLevelCausalEffect"
 		)
 		outputDirectory <- metaModelTestDirectory()
@@ -412,7 +461,6 @@ testthat::test_that(
 			),
 			regexp = "did not retain"
 		)
-		testthat::expect_true(object = dir.exists(outputDirectory))
 	}
 )
 
@@ -421,16 +469,21 @@ testthat::test_that(
 	code = {
 		fixture <- makeMetaModelFixture()
 		withr::defer(expr = Andromeda::close(fixture$data))
-		settings <- PatientLevelCausalEffect:::createLinearRegressionMetaModelSettings(
-			lambda = 0.05
+		settings <- PatientLevelCausalEffect::createLinearRegressionMetaModelSettings(
+			prior = Cyclops::createPrior(
+				priorType = "laplace",
+				variance = 1,
+				useCrossValidation = FALSE
+			),
+			control = Cyclops::createControl(noiseLevel = "silent")
 		)
 		failure <- structure(
 			.Data = list(message = "meta-model backend failure", call = NULL),
 			class = c("metaModelTestError", "error", "condition")
 		)
 		testthat::local_mocked_bindings(
-			glmnet = function(...) stop(failure),
-			.package = "glmnet"
+			fitCyclopsModel = function(...) stop(failure),
+			.package = "Cyclops"
 		)
 		outputDirectory <- metaModelTestDirectory()
 		caught <- tryCatch(
