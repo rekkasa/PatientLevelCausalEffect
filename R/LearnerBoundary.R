@@ -791,11 +791,16 @@ newConfiguredLearner <- function(learnerClass, plceSettings) {
 #'   `XLearnerSettings` object.
 #' @returns A configured, unfitted `SLearner`, `TLearner`, or `XLearner` R6 object.
 #' @details S-learners fit one model with a treatment covariate; T-learners fit
-#'   separate target and comparator models. Adapters save fitted models and
-#'   normalize predictions to probabilities. `getModel()` returns the raw fitted
-#'   backend model for S-learners, or a named target/comparator list for T-learners.
-#'   Prediction returns comparator risk, target-treatment risk, and PLCE.
-#'   X-learners are configured placeholders and do not yet fit or predict.
+#'   separate target and comparator outcome models; X-learners fit arm-specific
+#'   outcome models, a propensity weights model, and Gaussian lasso meta-models
+#'   on arm-specific pseudo-outcomes (random-forest meta-model fitting is not
+#'   yet supported). Adapters save fitted models and normalize binary
+#'   predictions to probabilities. `getModel()` returns the raw fitted backend
+#'   model for S-learners, a named `target`/`comparator` list for T-learners,
+#'   or a named `targetOutcome`/`comparatorOutcome`/`weights`/`targetMeta`/
+#'   `comparatorMeta` list for X-learners. S- and T-learner prediction returns
+#'   `rowId`, `mu0`, `mu1`, and `plce`; X-learner prediction returns `rowId`,
+#'   `tau_0`, `tau_1`, `weight`, and `plce`.
 #' @examples
 #' settings <- createSLearnerSettings(
 #' 	outcomeId = 30L,

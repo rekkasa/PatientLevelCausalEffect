@@ -18,11 +18,16 @@ Create an unfitted configured PLCE learner
 }
 \details{
 S-learners fit one model with a treatment covariate; T-learners fit
-separate target and comparator models. Adapters save fitted models and
-normalize predictions to probabilities. \code{getModel()} returns the raw fitted
-backend model for S-learners, or a named target/comparator list for T-learners.
-Prediction returns comparator risk, target-treatment risk, and PLCE.
-X-learners are configured placeholders and do not yet fit or predict.
+separate target and comparator outcome models; X-learners fit arm-specific
+outcome models, a propensity weights model, and Gaussian lasso meta-models
+on arm-specific pseudo-outcomes (random-forest meta-model fitting is not
+yet supported). Adapters save fitted models and normalize binary
+predictions to probabilities. \code{getModel()} returns the raw fitted backend
+model for S-learners, a named \code{target}/\code{comparator} list for T-learners,
+or a named \code{targetOutcome}/\code{comparatorOutcome}/\code{weights}/\code{targetMeta}/
+\code{comparatorMeta} list for X-learners. S- and T-learner prediction returns
+\code{rowId}, \code{mu0}, \code{mu1}, and \code{plce}; X-learner prediction returns \code{rowId},
+\code{tau_0}, \code{tau_1}, \code{weight}, and \code{plce}.
 }
 \examples{
 settings <- createSLearnerSettings(

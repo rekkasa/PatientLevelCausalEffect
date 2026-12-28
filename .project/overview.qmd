@@ -1,0 +1,847 @@
+---
+title: "PatientLevelCausalEffect overview"
+format:
+  html:
+    toc: true
+---
+
+## Start here
+
+PatientLevelCausalEffect is a development-stage R package for OHDSI researchers
+estimating conditional average treatment effects from OMOP CDM v5 data. It
+compares one binary treatment contrast (target versus comparator) for one binary
+outcome per learner. Use `createPlceStudySettings()` and `getDbPlceData()` to
+configure and extract pre-instantiated cohorts and sparse baseline covariates,
+`createPlceLearner()` to configure an S-, T-, or X-learner, and the learner's
+`$fit()` and `$predict()` methods to estimate and score treatment benefit. Use
+`toSparseMatrix()` to inspect or reuse the sparse design matrix.
+
+The sign convention is **comparator risk minus target risk**. For an adverse
+outcome, positive `plce` means lower estimated risk under target treatment.
+Interpreting this as a causal effect requires consistency, conditional
+exchangeability, positivity, and adequate model specification. The package does
+not define source cohorts, handle survival or continuous clinical endpoints,
+calculate confidence intervals, diagnose overlap, or recommend treatment
+policies. It saves backend model artifacts, but offers no API for reloading a
+complete fitted learner. See [Examples](#examples) for a local workflow.
+
+## How it works
+
+1. **Extract shared data.** [`getDbPlceData()`](../R/GetDbPlceData.R) uses one
+   DatabaseConnector connection. The [population SQL](../inst/sql/sql_server/CreatePlcePopulation.sql)
+   joins treatment episodes to observation periods, discards conflicting
+   same-day target/comparator assignments, applies prior-treatment washout and
+   optional first-exposure selection, and caps follow-up at the earlier of
+   cohort end and observation end. The package writes these episodes to a
+   temporary source table keyed by `rowId`. The
+   [outcomes SQL](../inst/sql/sql_server/GetPlceOutcomes.sql) matches events by
+   `subject_id` and projects each episode's `rowId` for all configured outcomes
+   between the lookback and follow-up limits. FeatureExtraction uses the same
+   table and key. Extraction validates the resulting `PlceData` (requiring at
+   least one episode and one outcome event) and closes the local store on
+   failure. The extraction function attempts to drop the temporary table and
+   disconnect on exit. The caller owns the returned, open Andromeda store.
+2. **Derive one training population.** [`PlceData`](../R/PlceDataClass.R)
+   extends `FeatureExtraction::CovariateData` with `population`, `outcomes`, and
+   `studySettings` slots. It holds episode IDs and dates, integer treatment
+   (`1L` target, `0L` comparator), event rows, sparse covariate triplets, and
+   feature references. IDs use finite whole-valued base-R numerics. Population
+   row IDs are unique; event and covariate row IDs refer to those rows.
+   [`deriveTrainingPopulation()`](../R/TrainingPopulation.R) selects one
+   configured outcome, applies per-episode prior-event exclusion (strictly
+   within the lookback before `riskWindowStart`) and follow-up rules, and
+   picks the first event in the inclusive at-risk window. It produces `rowId`,
+   `treatment`, binary `outcomeCount`, `timeAtRisk`, `daysToEvent`, and
+   `survivalTime`. Both arms and both outcome classes must remain; T and X
+   require both classes **within each arm**.
+3. **Dispatch and fit.** [`createPlceLearner()`](../R/LearnerBoundary.R)
+   revalidates the classed list from [`LearnerSettings.R`](../R/LearnerSettings.R)
+   before returning an unfitted R6 object. The
+   [outcome-model factory](../R/OutcomeModelFactory.R) selects
+   [`GlmnetOutcomeModel`](../R/GlmnetOutcomeModel.R) (standardized sparse
+   binomial or Gaussian) or [`PlpOutcomeModel`](../R/PlpOutcomeModel.R) (binary
+   PatientLevelPrediction adapter). Each fit requires a new or empty output
+   directory. Adapters save `model.rds` (glmnet) or a `model/` directory (PLP).
+   Learners replace their in-memory fit only after all of their components
+   succeed. A failed fit can leave files in its output directory; retry in a
+   fresh directory.
+
+   | Learner | Fit | Prediction columns, in requested row order |
+   |---|---|---|
+   | S | One outcome model; add sparse treatment feature `999` to a private copy. Score copies with treatment set to `0` and `1`. | `rowId`, `mu0`, `mu1`, `plce = mu0 - mu1` |
+   | T | Separate outcome models under `target/` and `comparator/`; each arm can use a different backend. Score the same baseline covariates with both. | `rowId`, `mu0`, `mu1`, `plce = mu0 - mu1` |
+   | X | Fit arm outcome models under `target/` and `comparator/`, plus a propensity model under `weights/`. Regress benefit-oriented pseudo-outcomes on baseline covariates within arms, under `target-meta/` and `comparator-meta/`. | `rowId`, `tau_0`, `tau_1`, `weight`, `plce = weight * tau_0 + (1 - weight) * tau_1` |
+
+   In X, [`generatePseudoPopulation()`](../R/PseudoPopulation.R) uses
+   `mu0 - observedOutcome` for target rows and `observedOutcome - mu1` for
+   comparator rows. [`fitWeightsModel()`](../R/WeightsModel.R) fits the
+   probability of target treatment given baseline covariates.
+   [`fitMetaModel()`](../R/MetaModel.R) fits Gaussian lasso on each arm's
+   pseudo-outcomes. `tau_0` and `tau_1` are the comparator and target meta-model
+   predictions, respectively. X rejects either component outside `[-1, 1]`
+   before combining them. `createRandomForestMetaModelSettings()` validates
+   settings, but X fitting currently supports only linear-regression
+   meta-models.
+4. **Align and score.** The prediction request is a data frame of unique
+   `rowId`s present in a valid `PlceData`. Prediction does not derive or assess
+   labels for the learner's configured outcome. The underlying store still
+   needs a nonempty outcomes table satisfying the `PlceData` contract.
+   [`FeatureAlignment.R`](../R/FeatureAlignment.R) compares fitted and
+   prediction reference metadata by ID. glmnet projects the sparse matrix onto
+   fitted columns; PLP copies covariates to an adapter-owned store, projects it
+   when feature IDs differ, and reorders returned probabilities by `rowId`. S
+   and T validate `mu0`/`mu1` in `[0, 1]`; X validates `weight` in the same
+   range. All three return finite benefit estimates in `[-1, 1]`.
+
+[`ValidationLogging.R`](../R/ValidationLogging.R) enforces shared boundaries
+and emits operational events through ParallelLogger. The caller controls
+appenders. Package events carry allowed metadata: stage, learner type,
+configured outcome ID or count, row or feature count, and elapsed time. They
+omit connection details, subject and row IDs, dates, and model payloads.
+
+## Design decisions
+
+- **Store episodes once and apply outcome rules at fit time.** One local
+  store can support several outcomes and learners. Preserve `rowId` across
+  tables and keep treatment-specific preparation off the caller's store.
+  The original [objectives](OBJECTIVES.md) describe this separation; the
+  [non-mutating treatment specification](TASKS/004-nonmutating-treatment-covariate.md)
+  records the copy/ownership contract.
+- **Keep model settings separate from learner settings.** Adapters own backend
+  inputs, persistence, and output scale, so learners can work with probabilities
+  and ordered rows regardless of backend. `toSparseMatrix()` sorts all reference
+  feature IDs, sums duplicate triplets, and preserves columns even when a
+  requested row subset has no observations for a feature. PLP predictions are
+  already probabilities; there is no second inverse link.
+- **Align by definition as well as ID.** Independent extractions may omit or
+  add features. Extra features are ignored; an absent fitted feature becomes
+  an implicit zero unless its fitted analysis explicitly says
+  `missingMeansZero = "N"`. Conflicting known metadata (such as concept IDs or
+  analysis windows) fails validation. Metadata checks cannot establish whether
+  a feature was measured at another site.
+  See the [schema alignment specification](TASKS/012-prediction-schema-alignment.md).
+- **Protect the S-learner treatment coefficient from direct shrinkage.** Native
+  glmnet gives feature `999` penalty factor zero in both fixed and CV fits.
+  Recognized PLP Ridge logistic models add `999` to fit-local Cyclops prior
+  exclusions; any nonempty `includeCovariateIds` vector must include it. Other PLP
+  models receive no exemption guarantee. Baseline glmnet factors are submitted
+  as one and glmnet rescales them internally. An exempt treatment coefficient
+  can still be zero. `interactionCovariateIds` are stored when supplied, but
+  fitting warns and ignores them. See the [treatment penalty specification](TASKS/013-s-learner-treatment-penalty.qmd).
+- **Tune for outcome prediction.** Native glmnet outcome models use a positive
+  fixed `lambda`, or deterministic CV on model deviance with `lambda.1se` by
+  default and `lambda.min` as an opt-in; X-learner Gaussian lasso meta-models
+  (`createLinearRegressionMetaModelSettings()`) do not expose `lambdaSelection`
+  and always use `lambda.1se`. Binary CV requires at least `nfolds` rows
+  per label in the fitted population; Gaussian CV requires at least `nfolds`
+  rows overall. glmnet requires at least two columns. Tuning does not group
+  repeated episodes by subject and is not causal cross-fitting. The
+  [selector benchmark](validation/glmnet-cv-selection.md) found mixed effects
+  on PLCE across scenarios and supports retaining the shared default.
+
+## Symbol inventory
+
+Paths are relative to this document. The classed settings lists use S3 class
+tags for validation and factory selection; the package does not register S3
+methods or define S4 generics or methods. `PlceData` inherits behavior from
+FeatureExtraction and Andromeda. R6 generators are internal; the learner
+factory returns objects with callable instance methods. Inherited R6 members
+are listed at their definition. R6 supplies `$new()` and `$clone()`; the
+package defines no private methods. The namespace exports 11 functions and the
+`PlceData` class, with no function aliases or re-exports. Rd aliases such as
+`PlceData-class` are help topics.
+
+### Study, extraction, and local data
+
+| Symbol or signature | Kind and visibility | Purpose | Inputs and defaults | Returns and side effects | Source file |
+|---|---|---|---|---|---|
+| `createPlceStudySettings` | Exported function | Configure extraction and outcome eligibility | Distinct positive `targetId`/`comparatorId`, unique positive `outcomeIds`; `riskWindowStart = 1L`, `riskWindowEnd = 365L`, `washoutPeriod = 0L`, `firstExposureOnly = TRUE`, `includeAllOutcomes = TRUE`, `requireTimeAtRisk = TRUE`, `minTimeAtRisk = 1L`, `removeSubjectsWithPriorOutcome = TRUE`, `priorOutcomeLookback = 99999L` | Classed list with integer IDs and days; rejects invalid settings | `../R/StudySettings.R` |
+| `PlceStudySettings` | Public S3 settings tag; internally registered as an S4 old class | Type the study settings slot | Created by `createPlceStudySettings()`; old-class registration conditional on `isClass()` | Study settings list; registration enables the S4 slot | `../R/StudySettings.R`; registration in `../R/PlceDataClass.R` |
+| `assertIntegerish` | Internal function | Validate and coerce ID/day inputs | Diagnostic `name`, whole-valued numeric `value`, `requiredLength = NULL`, `minimum = NULL` | Integer vector or error | `../R/StudySettings.R` |
+| `assertFlag` | Internal function | Validate an option | Diagnostic `name`, scalar nonmissing logical `value` | Logical scalar or error | `../R/StudySettings.R` |
+| `getDbPlceData` | Exported function | Extract population, events, and sparse covariates | DatabaseConnector details, CDM/cohort schemas and `cohortTable`, study and FeatureExtraction settings; outcome schema/table default to cohort schema/table; `tempEmulationSchema = NULL` | Open `PlceData`; owns temporary source table and connection during extraction; logs lifecycle | `../R/GetDbPlceData.R` |
+| `validateExtractionArgs` | Internal function | Validate arguments before connecting | All extraction inputs after defaults | Invisible `TRUE` or error | `../R/GetDbPlceData.R` |
+| `validateExtractionArgs::validateScalarText` | Local function | Validate schema and table names | Diagnostic `name`, `value` | Rejects non-character, non-scalar, missing, or empty values | `../R/GetDbPlceData.R` |
+| `renderPlceSql` | Internal function | Render a packaged SQL template and translate dialect | `fileName`, source `connection`, named `parameters`, emulation schema | SQL text; reads package resource | `../R/GetDbPlceData.R` |
+| `extractPlcePopulation` | Internal function | Query eligible target/comparator episodes | Connection, named source details, study settings, emulation schema | Population frame with integer treatment; queries source | `../R/GetDbPlceData.R` |
+| `extractPlceOutcomes` | Internal function | Query configured events linked to episodes | Connection, source details, temp population table, study settings, emulation schema | Outcome frame; queries source | `../R/GetDbPlceData.R` |
+| `insertSourceTable` | Internal function | Upload keyed episodes for event and feature queries | Connection, temp table name, data frame, emulation schema | Creates/replaces source temp table using snake_case columns | `../R/GetDbPlceData.R` |
+| `dropSourceTable` | Internal function | Clean up the source table | Connection and table name | Issues `DROP TABLE` with the leading `#` removed from the name | `../R/GetDbPlceData.R` |
+| `PlceData` | Exported S4 class | Add population, event, and study settings slots to `CovariateData` | Open `CovariateData`, population and outcomes tables, `PlceStudySettings` | Andromeda-backed S4 object; class metadata registered as `.__C__PlceData` | `../R/PlceDataClass.R`; exported in `../NAMESPACE` |
+| `CovariateData` | Imported S4 class; conditional local fallback | Provide the superclass of `PlceData` | Dependency registers the ordinary definition; local `setClass()` runs only if absent | Normally uses FeatureExtraction's class. Fallback registers an empty class | `../R/PlceDataClass.R`; class import via `../R/Package.R` and `../NAMESPACE` |
+| `newPlceData` | Internal constructor | Validate the data contract and construct a `PlceData` S4 object | `CovariateData`, population and outcome tables, study settings | Open `PlceData`; closes supplied store on failure | `../R/PlceDataClass.R` |
+| `collectTable` | Internal function | Read a local or lazy table | Data frame or collectable table | Data frame as-is or collected from store | `../R/PlceDataClass.R` |
+| `copyPlceDataTable` | Internal function | Resolve copied slot storage | Original slot, table name, copied store | Original frame for in-memory slots, or table handle on copied store | `../R/PlceDataClass.R` |
+| `validateRequiredColumns` | Internal function | Enforce exact column names and order | Table, expected names, diagnostic table name | Errors on mismatch | `../R/PlceDataClass.R` |
+| `copyPlceData` | Internal function | Isolate treatment transformations | Open `PlceData` | Independent open copy with metadata and rebound lazy slots; closes copy on failure | `../R/PlceDataClass.R` |
+| `checkIdColumn` | Internal function | Enforce base-R whole-valued ID representation | Values, column and table names, `allowEmpty = FALSE`; duplicates allowed here | Rejects malformed IDs | `../R/PlceDataClass.R` |
+| `checkPlceDataContract` | Internal function | Validate types, column order, IDs, table links, and treatment encoding | Population/outcomes tables, `CovariateData`, study settings; optional pre-collected `populationData`, `outcomesData`, `covariatesData` default `NULL` | Invisible `TRUE`; may collect tables; does not take ownership | `../R/PlceDataClass.R` |
+| `closeLocalStore` | Internal function | Release a package-owned temporary store | Covariate/Andromeda store | Attempts close; suppresses cleanup errors; invisible `NULL` | `../R/PlceDataClass.R` |
+
+### Settings and factory
+
+| Symbol or signature | Kind and visibility | Purpose | Inputs and defaults | Returns and side effects | Source file |
+|---|---|---|---|---|---|
+| `createPlpOutcomeModelSettings` | Exported function | Wrap a PLP backend configuration | PLP `modelSettings`, `hyperParameterSettings = NULL` | `PlpOutcomeModelSettings` list | `../R/LearnerSettings.R` |
+| `createGlmnetOutcomeModelSettings` | Exported function | Configure native elastic net | `outcomeType` defaults to binary (also accepts `"continuous"`); `alpha = 1`, `lambda = NULL`, `nfolds = 10L`, `seed = 1L`, `lambdaSelection = "lambda.1se"` | `GlmnetOutcomeModelSettings` list; positive scalar lambda bypasses CV | `../R/LearnerSettings.R` |
+| `createLinearRegressionMetaModelSettings` | Exported function | Configure Gaussian lasso for X pseudo-outcomes | `lambda = NULL`, `nfolds = 10L`, `seed = 1L` | `LinearRegressionMetaModelSettings` list | `../R/LearnerSettings.R` |
+| `createRandomForestMetaModelSettings` | Exported function | Validate a forest configuration for future X fitting | `numberOfTrees = 500L`, `numberOfVariablesToTry = NULL`, `importance = "none"`, `minimumNodeSize = 5L`, `minimumTerminalNodeSize = 1L`, `maximumDepth = NULL`, `sampleWithReplacement = TRUE`, `sampleFraction = NULL`, `splitRule = "variance"`, `numberOfRandomSplits = 1L`, `maximumStatisticAlpha = 0.5`, `minimumStatisticProportion = 0.1`, `splitSelectionWeights = NULL`, `alwaysSplitCovariateIds = NULL`, `scalePermutationImportance = FALSE`, `calculateLocalImportance = FALSE`, `regularizationFactor = 1`, `regularizationUsesDepth = FALSE`, `calculateOutOfBagError = TRUE`, `seed = 1L` | `RandomForestMetaModelSettings` list; fitting with it is unsupported | `../R/LearnerSettings.R` |
+| `createSLearnerSettings` | Exported function | Configure one S outcome model | Positive `outcomeId`, binary model spec, `interactionCovariateIds` omitted for no interactions; explicit `NULL` rejected; otherwise unique positive whole-valued numeric IDs | `SLearnerSettings` list; logs creation/validation | `../R/LearnerSettings.R` |
+| `createTLearnerSettings` | Exported function | Configure independent T outcome models | Positive `outcomeId`, target/comparator binary model specs | `TLearnerSettings` list; logs creation/validation | `../R/LearnerSettings.R` |
+| `createXLearnerSettings` | Exported function | Configure X's five models | Positive `outcomeId`, target/comparator binary outcome specs, binary weights spec, target/comparator meta-model specs | `XLearnerSettings` list; logs creation/validation | `../R/LearnerSettings.R` |
+| `OutcomeModelSettings` | Public S3 base tag | Mark an outcome backend specification | Second class tag added by each outcome settings constructor | Tagged list; used by validators and factory | `../R/LearnerSettings.R` |
+| `PlpOutcomeModelSettings` | Public S3 tag | Select PLP | Backend marker, model and optional hyperparameter settings | List also tagged `OutcomeModelSettings` | `../R/LearnerSettings.R` |
+| `GlmnetOutcomeModelSettings` | Public S3 tag | Select native glmnet | Backend marker, family, penalty/tuning controls | List also tagged `OutcomeModelSettings` | `../R/LearnerSettings.R` |
+| `MetaModelSettings` | Public S3 base tag | Mark a pseudo-outcome model specification | Second class tag added by each meta settings constructor | Tagged list; used by validation | `../R/LearnerSettings.R` |
+| `LinearRegressionMetaModelSettings` | Public S3 tag | Select linear regression for pseudo-outcomes | `method = "linearRegression"` and penalty/tuning controls | List also tagged `MetaModelSettings` | `../R/LearnerSettings.R` |
+| `RandomForestMetaModelSettings` | Public S3 tag | Identify the configurable forest placeholder | `method = "randomForest"` and forest controls | List also tagged `MetaModelSettings` | `../R/LearnerSettings.R` |
+| `SLearnerSettings` | Public S3 tag | Select S dispatch | Outcome ID, one binary backend spec, optional interaction IDs | Settings list used by `createPlceLearner()` | `../R/LearnerSettings.R` |
+| `TLearnerSettings` | Public S3 tag | Select T dispatch | Outcome ID and two binary backend specs | Settings list used by `createPlceLearner()` | `../R/LearnerSettings.R` |
+| `XLearnerSettings` | Public S3 tag | Select X dispatch | Outcome ID, two outcome specs, weights spec, and two meta specs | Settings list used by `createPlceLearner()` | `../R/LearnerSettings.R` |
+| `validateMetaModelSettings` | Internal function | Enforce exact classes and fields, ranges, and compatible forest options | `settings`, `argumentName = "metaModelSettings"` | Invisible settings or error | `../R/LearnerSettings.R` |
+| `validateMetaModelSettings::isNumericScalar` | Local function | Check numeric option | `value` | Logical; finite real scalar | `../R/LearnerSettings.R` |
+| `validateMetaModelSettings::isWholeNumber` | Local function | Check integer option | `value`, `minimum` | Logical; whole-valued within integer range | `../R/LearnerSettings.R` |
+| `validateMetaModelSettings::isCharacterScalar` | Local function | Check string option shape | `value` | Logical; nonmissing character scalar | `../R/LearnerSettings.R` |
+| `validateMetaModelSettings::isLogicalScalar` | Local function | Check flag option shape | `value` | Logical; nonmissing logical scalar | `../R/LearnerSettings.R` |
+| `validateMetaModelSettings::abortInvalidField` | Local function | Report a malformed meta-model field | Field name; encloses `argumentName` | Raises error identifying the field | `../R/LearnerSettings.R` |
+| `validateOutcomeModelSettings` | Internal function | Validate backend, required fields and configuration | `settings`, `argumentName = "outcomeModelSettings"`; accepts older glmnet settings without selector | Invisible settings or error | `../R/LearnerSettings.R` |
+| `validateBinaryOutcomeModelSettings` | Internal function | Check settings for a binary learner role | Backend settings and diagnostic name | Invisible settings; rejects continuous glmnet. PLP binary type is checked separately in X fit and `generatePseudoPopulation()` | `../R/LearnerSettings.R` |
+| `validateOutcomeId` | Internal function | Validate one outcome identifier | `outcomeId`, `argumentName = "outcomeId"` | Positive integer scalar or error | `../R/LearnerSettings.R` |
+| `validateModelSettings` | Internal function | Validate PLP settings tag | `modelSettings`, diagnostic name | Invisible input or error | `../R/LearnerSettings.R` |
+| `validateHyperparameterSettings` | Internal function | Validate optional PLP tuning tag | `hyperparameterSettings` (`NULL` or classed), diagnostic name | Invisible input or error | `../R/LearnerSettings.R` |
+| `validateCovariateIds` | Internal function | Validate explicit feature IDs | Unique positive whole-valued numeric IDs, `argumentName`, `allowNull = TRUE` | Numeric vector or `NULL`; invalid IDs error | `../R/LearnerSettings.R` |
+| `createPlceLearner` | Exported function | Dispatch to an unfitted S/T/X learner | `plceSettings` with exactly one supported learner tag | Configured R6 object; logs creation/validation | `../R/LearnerBoundary.R` |
+| `validateLearnerSettings` | Internal function | Recheck a mutable settings list before dispatch or fitting | `plceSettings`; X requires exact field names | Invisible settings or error | `../R/LearnerBoundary.R` |
+| `newConfiguredLearner` | Internal function | Instantiate the selected R6 class | R6 generator and settings | Unfitted learner | `../R/LearnerBoundary.R` |
+| `logSLearnerEvent` | Internal function | Emit best-effort lifecycle events for S, T, and X | Log level, event name, operational fields | Logs through `logPlceEvent()`; suppresses logging errors | `../R/LearnerBoundary.R` |
+
+### Learner objects
+
+| Symbol or signature | Kind and visibility | Purpose | Inputs and defaults | Returns and side effects | Source file |
+|---|---|---|---|---|---|
+| `MetaLearner` | Internal R6 class | Hold configuration shared by all learners | Learner settings | Base object; defines no fitting or prediction | `../R/LearnerBoundary.R` |
+| `MetaLearner$new` | Generated R6 constructor, internal | Create the base object | `plceSettings` forwarded to `initialize` | Base R6 instance | `../R/LearnerBoundary.R` |
+| `MetaLearner$initialize` | R6 initializer, internal | Retain configuration; inherited by S and T | `plceSettings` | Sets private settings | `../R/LearnerBoundary.R` |
+| `MetaLearner$getSettings` | R6 method, public on returned learner | Retrieve configuration; inherited by S, T and X | None | Settings list | `../R/LearnerBoundary.R` |
+| `MetaLearner$isFitted` | R6 method, internal base implementation | Provide default fitted-state query | None | `FALSE` | `../R/LearnerBoundary.R` |
+| `MetaLearner$clone` | Generated R6 method, internal | Copy the base object | `deep = FALSE` | Cloned R6 instance | `../R/LearnerBoundary.R` |
+| `MetaLearner (private)$settings` | R6 private field | Retain configuration | Starts `NULL`; set at initialization | Stored settings list | `../R/LearnerBoundary.R` |
+| `SLearner` | Internal R6 class | Implement a single-model treatment contrast | `SLearnerSettings` | `MetaLearner` subclass returned by the factory | `../R/LearnerBoundary.R` |
+| `SLearner$new` | Generated R6 constructor, internal | Create S learner | `plceSettings` forwarded to `MetaLearner$initialize` | Unfitted S instance | `../R/LearnerBoundary.R` |
+| `SLearner$fit` | R6 method, public on returned learner | Derive training rows and fit with treatment as a feature | Open `PlceData`, new/empty output directory | Invisible learner; stores adapter and model, saves artifacts, warns if `interactionCovariateIds` is set, closes temporary copy, logs lifecycle | `../R/LearnerBoundary.R` |
+| `SLearner$predict` | R6 method, public on returned learner | Score the same model under both treatments | Valid `PlceData`, ordered `rowId` frame | Ordered `rowId`, `mu0`, `mu1`, `plce`; closes temporary copies, logs lifecycle | `../R/LearnerBoundary.R` |
+| `SLearner$getModel` | R6 method, public on returned learner | Inspect the backend fit | None; fitted state required | One raw fitted model | `../R/LearnerBoundary.R` |
+| `SLearner$isFitted` | R6 method, public on returned learner | Check both S fit fields | None | Scalar logical | `../R/LearnerBoundary.R` |
+| `SLearner$clone` | Generated R6 method, public on returned learner | Copy learner state in memory | `deep = FALSE` | Cloned R6 instance | `../R/LearnerBoundary.R` |
+| `SLearner (private)$outcomeModel` | R6 private field | Keep reusable prediction adapter | Starts `NULL`; assigned after successful fit | Stored binary adapter | `../R/LearnerBoundary.R` |
+| `SLearner (private)$fittedModel` | R6 private field | Keep inspectable backend result | Starts `NULL`; assigned after successful fit | Stored raw model | `../R/LearnerBoundary.R` |
+| `TLearner` | Internal R6 class | Implement a two-model treatment contrast | `TLearnerSettings` | `MetaLearner` subclass returned by the factory | `../R/LearnerBoundary.R` |
+| `TLearner$new` | Generated R6 constructor, internal | Create T learner | `plceSettings` forwarded to `MetaLearner$initialize` | Unfitted T instance | `../R/LearnerBoundary.R` |
+| `TLearner$fit` | R6 method, public on returned learner | Fit outcome models in separate treatment arms | Open `PlceData`, new/empty output directory | Invisible learner; saves models under `target/` and `comparator/`; logs lifecycle | `../R/LearnerBoundary.R` |
+| `TLearner$predict` | R6 method, public on returned learner | Contrast risks from both arm-specific fits | Valid `PlceData`, ordered `rowId` frame | Ordered `rowId`, `mu0`, `mu1`, `plce`; logs lifecycle | `../R/LearnerBoundary.R` |
+| `TLearner$getModel` | R6 method, public on returned learner | Inspect both backend fits | None; fitted state required | Raw model list named `target`, `comparator` | `../R/LearnerBoundary.R` |
+| `TLearner$isFitted` | R6 method, public on returned learner | Check both adapters and raw fits | None | Scalar logical | `../R/LearnerBoundary.R` |
+| `TLearner$clone` | Generated R6 method, public on returned learner | Copy learner state in memory | `deep = FALSE` | Cloned R6 instance | `../R/LearnerBoundary.R` |
+| `TLearner (private)$targetOutcomeModel` | R6 private field | Score target risk | Starts `NULL`; assigned after successful full fit | Stored target adapter | `../R/LearnerBoundary.R` |
+| `TLearner (private)$comparatorOutcomeModel` | R6 private field | Score comparator risk | Starts `NULL`; assigned after successful full fit | Stored comparator adapter | `../R/LearnerBoundary.R` |
+| `TLearner (private)$targetFittedModel` | R6 private field | Retain target backend fit | Starts `NULL`; assigned after successful full fit | Stored raw target model | `../R/LearnerBoundary.R` |
+| `TLearner (private)$comparatorFittedModel` | R6 private field | Retain comparator backend fit | Starts `NULL`; assigned after successful full fit | Stored raw comparator model | `../R/LearnerBoundary.R` |
+| `XLearner` | Internal R6 class | Combine arm-specific pseudo-outcome estimates | `XLearnerSettings` | `MetaLearner` subclass returned by the factory | `../R/LearnerBoundary.R` |
+| `XLearner$new` | Generated R6 constructor, internal | Create X learner | `plceSettings` forwarded to `initialize` | Unfitted X instance | `../R/LearnerBoundary.R` |
+| `XLearner$initialize` | R6 initializer, internal | Revalidate X-specific configuration | `XLearnerSettings` | Stores settings through base initializer | `../R/LearnerBoundary.R` |
+| `XLearner$fit` | R6 method, public on returned learner | Fit outcome, propensity, and pseudo-outcome models | Open `PlceData`, new/empty output directory | Invisible learner; commits all five adapters/raw models after success; saves artifacts under `target/`, `comparator/`, `weights/`, `target-meta/`, and `comparator-meta/`; logs lifecycle | `../R/LearnerBoundary.R` |
+| `XLearner$predict` | R6 method, public on returned learner | Weight the conditional pseudo-outcome predictions | Valid `PlceData`, ordered `rowId` frame | Ordered `rowId`, `tau_0`, `tau_1`, `weight`, `plce`; rejects invalid ranges, logs lifecycle | `../R/LearnerBoundary.R` |
+| `XLearner$getModel` | R6 method, public on returned learner | Inspect the five backend fits | None; fitted state required | List named `targetOutcome`, `comparatorOutcome`, `weights`, `targetMeta`, `comparatorMeta` | `../R/LearnerBoundary.R` |
+| `XLearner$isFitted` | R6 method, public on returned learner | Check all five fitted adapters and raw models | None | Scalar logical | `../R/LearnerBoundary.R` |
+| `XLearner$clone` | Generated R6 method, public on returned learner | Copy learner state in memory | `deep = FALSE` | Cloned R6 instance | `../R/LearnerBoundary.R` |
+| `XLearner (private)$targetOutcomeModel` | R6 private field | Retain target risk adapter used in pseudo-outcome construction | Starts `NULL`; assigned after successful full fit | Stored binary adapter | `../R/LearnerBoundary.R` |
+| `XLearner (private)$comparatorOutcomeModel` | R6 private field | Retain comparator risk adapter used in pseudo-outcome construction | Starts `NULL`; assigned after successful full fit | Stored binary adapter | `../R/LearnerBoundary.R` |
+| `XLearner (private)$weightsModel` | R6 private field | Score propensity for target treatment | Starts `NULL`; assigned after successful full fit | Stored binary adapter | `../R/LearnerBoundary.R` |
+| `XLearner (private)$targetMetaModel` | R6 private field | Score target pseudo-outcome (`tau_1`) | Starts `NULL`; assigned after successful full fit | Stored Gaussian glmnet adapter | `../R/LearnerBoundary.R` |
+| `XLearner (private)$comparatorMetaModel` | R6 private field | Score comparator pseudo-outcome (`tau_0`) | Starts `NULL`; assigned after successful full fit | Stored Gaussian glmnet adapter | `../R/LearnerBoundary.R` |
+| `XLearner (private)$targetFittedModel` | R6 private field | Retain target risk fit | Starts `NULL`; assigned after successful full fit | Stored raw outcome model | `../R/LearnerBoundary.R` |
+| `XLearner (private)$comparatorFittedModel` | R6 private field | Retain comparator risk fit | Starts `NULL`; assigned after successful full fit | Stored raw outcome model | `../R/LearnerBoundary.R` |
+| `XLearner (private)$weightsFittedModel` | R6 private field | Retain propensity fit | Starts `NULL`; assigned after successful full fit | Stored raw weights model | `../R/LearnerBoundary.R` |
+| `XLearner (private)$targetMetaFittedModel` | R6 private field | Retain target meta-model fit | Starts `NULL`; assigned after successful full fit | Stored raw Gaussian model | `../R/LearnerBoundary.R` |
+| `XLearner (private)$comparatorMetaFittedModel` | R6 private field | Retain comparator meta-model fit | Starts `NULL`; assigned after successful full fit | Stored raw Gaussian model | `../R/LearnerBoundary.R` |
+
+### Training, sparse data, and alignment
+
+| Symbol or signature | Kind and visibility | Purpose | Inputs and defaults | Returns and side effects | Source file |
+|---|---|---|---|---|---|
+| `deriveTrainingPopulation` | Internal function | Label eligible episodes for one outcome | Valid `PlceData`, configured positive `outcomeId` with events | Ordered training frame with binary labels, time at risk, event days, and survival time | `../R/TrainingPopulation.R` |
+| `validateTrainingDateColumns` | Internal function | Check index and follow-up dates | Population frame with nonmissing `Date` columns | Invisible population; rejects follow-up before index | `../R/TrainingPopulation.R` |
+| `coerceTrainingDays` | Internal function | Normalize whole-valued days | Numeric day vector, diagnostic name, `allowMissing = FALSE` | Integer vector or error | `../R/TrainingPopulation.R` |
+| `validateTrainingPopulation` | Internal function | Validate derived labels, time, IDs, and arm coverage | Training frame, `requireBothTreatmentArms = TRUE` | Invisible frame or error; always requires both outcome classes | `../R/TrainingPopulation.R` |
+| `validateTreatmentArmOutcomes` | Internal function | Require outcome variation within each treatment arm | Valid training frame with both arms | Invisible frame or error | `../R/TrainingPopulation.R` |
+| `selectFirstTrainingEvents` | Internal function | Find earliest observed event in each inclusive risk window | Population, selected events, `tarStart`, per-row `tarEnd` | Event day by population row, `NA_integer_` if none | `../R/TrainingPopulation.R` |
+| `generatePseudoPopulation` | Internal function | Construct X's benefit-oriented imputed labels | `PlceData`, outcome ID, fitted binary target/comparator adapters | Training frame with `pseudoOutcome` in `[-1, 1]`; predicts through both adapters | `../R/PseudoPopulation.R` |
+| `fitWeightsModel` | Internal function | Reuse a binary adapter to fit treatment as label | `PlceData` without treatment feature, binary settings, training frame, new/empty directory | `weightsModel`, `fittedModel`, and ordered `propensityScores` frame; saves backend model | `../R/WeightsModel.R` |
+| `fitMetaModel` | Internal function | Fit Gaussian lasso to pseudo-outcomes | `PlceData`, linear-regression settings, frame with `rowId` and finite `pseudoOutcome` in `[-1, 1]`, new/empty directory | `metaModel` and `fittedModel`; saves `model.rds` via adapter | `../R/MetaModel.R` |
+| `toSparseMatrix` | Exported function | Convert non-temporal, non-aggregated COO covariates | Open `PlceData`, `population = NULL` for all rows or ordered unique row-ID frame | List with `dataMatrix` (`dgCMatrix`), `population`, sorted `covariateRef`, and `covariateMap`; sums duplicate triplets and drops explicit zeros | `../R/SparseMatrix.R` |
+| `validateTreatmentColumns` | Internal function | Require columns needed for treatment preparation | Table, required column names, diagnostic table name | Invisible table or error; allows extra columns | `../R/TreatmentCovariate.R` |
+| `validateNoTreatmentCovariate` | Internal function | Reserve treatment IDs and name | `PlceData` with covariate and analysis reference tables | Invisible `NULL`; rejects collisions with ID `999` or name `Treatment` | `../R/TreatmentCovariate.R` |
+| `createTreatmentRows` | Internal function | Create append rows matching an existing schema | Table prototype and row count | Frame of typed missing rows to populate | `../R/TreatmentCovariate.R` |
+| `addTreatmentAsCovariate` | Internal function | Add observed treatment as sparse feature `999` | Valid non-temporal, non-aggregated `PlceData` without treatment metadata | Independent open copy with references and ones for treated episodes; writes transactionally to the copy | `../R/TreatmentCovariate.R` |
+| `validateTreatmentSetTo` | Internal function | Check the counterfactual treatment value | Numeric whole-valued scalar `0` or `1` | Integer `0L` or `1L`; errors otherwise | `../R/TreatmentCovariate.R` |
+| `validatePreparedTreatmentData` | Internal function | Require canonical treatment reference and sparse values | Prepared `PlceData` | Collected population and covariate frames or error | `../R/TreatmentCovariate.R` |
+| `setTreatment` | Internal function | Build a counterfactual copy at one treatment level | Prepared `PlceData`, `setTo` of `0` or `1` | Independent open copy; updates its population slot and replaces its treatment triplets transactionally | `../R/TreatmentCovariate.R` |
+| `validateAnalysisRefIds` | Internal function | Check analysis-key uniqueness and shape | Whole-valued numeric analysis IDs | Invisible input or error | `../R/FeatureAlignment.R` |
+| `captureOutcomeFeatures` | Internal function | Snapshot fitted or prediction reference metadata | `covariateRef`, `analysisRef = NULL`; tables or frames | Schema, ordered covariate reference, optional analysis reference | `../R/FeatureAlignment.R` |
+| `featureMetadataValuesMatch` | Internal function | Compare metadata after normalizing factors to character | Paired fitted and prediction metadata vectors | Elementwise equality for compatible character or numeric types, otherwise `FALSE` | `../R/FeatureAlignment.R` |
+| `validateFeatureMetadataField` | Internal function | Reject mismatched known metadata | Field name, paired fitted/prediction values, diagnostic context | Invisible `NULL`; skips pairs with missing values | `../R/FeatureAlignment.R` |
+| `getPredictionFeatureAlignment` | Internal function | Match shared IDs and enforce metadata compatibility | Fitted and prediction feature snapshots | List with `fittedColumnByPredictionColumn`, `missingIds`, and `unexpectedIds`; rejects prohibited omissions | `../R/FeatureAlignment.R` |
+| `alignSparsePredictionMatrix` | Internal function | Apply the fitted column map without densifying | Prediction `dgCMatrix`, ordered fitted IDs, alignment list | Sparse matrix with unchanged row order, fitted columns and implicit zeros | `../R/FeatureAlignment.R` |
+
+### Outcome-model adapters
+
+| Symbol or signature | Kind and visibility | Purpose | Inputs and defaults | Returns and side effects | Source file |
+|---|---|---|---|---|---|
+| `createOutcomeModel` | Internal function | Dispatch a backend specification | `outcomeModelSettings`, `treatmentCovariateId = NULL` | Configured unfitted PLP or glmnet adapter | `../R/OutcomeModelFactory.R` |
+| `validateTreatmentCovariateId` | Internal function | Validate optional exemption ID | `NULL` or one finite, plain whole-valued numeric ID | `NULL` or numeric scalar | `../R/OutcomeModelFactory.R` |
+| `validateTreatmentCovariateFeature` | Internal function | Confirm a treatment exemption refers to one fitted feature | Fitted schema and optional treatment ID | Invisible `NULL` or error | `../R/OutcomeModelFactory.R` |
+| `GlmnetOutcomeModel` | Internal R6 class | Encapsulate sparse binomial and Gaussian fits | glmnet settings, optional treatment ID | Adapter with common fit/predict/state methods | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel$new` | Generated R6 constructor, internal | Create sparse adapter | Constructor arguments forwarded to `initialize` | Unfitted glmnet adapter | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel$initialize` | Internal R6 initializer | Validate adapter configuration | `GlmnetOutcomeModelSettings`, `treatmentCovariateId = NULL` | Stores configuration and optional ID | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel$fit` | Internal R6 method | Fit one binomial or Gaussian model | `PlceData`, validated training frame (binary) or ordered `rowId` frame (Gaussian), new/empty directory, `response = NULL` for binary or `rowId`/`value` frame for Gaussian | Raw `glmnet` or `cv.glmnet` fit; writes `model.rds`, retains fitted metadata and selected penalty, logs lifecycle | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel$predict` | Internal R6 method | Score at selected lambda after sparse alignment | `PlceData`, ordered `rowId` frame | Ordered response-scale probability or conditional mean vector; logs lifecycle | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel$isFitted` | Internal R6 method | Check model, schema, metadata, and selected lambda | None | Scalar logical | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel$getSettings` | Internal R6 method | Read configuration | None | Original validated settings, without fit-local defaults added for older settings | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel$clone` | Generated R6 method, internal | Copy the configured or fitted adapter | `deep = FALSE` | Cloned R6 instance | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel (private)$settings` | R6 private field | Retain caller configuration | Starts `NULL`; set at initialization | Stored backend settings | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel (private)$glmnetModel` | R6 private field | Retain backend fit | Starts `NULL`; set after persistence | Stored raw glmnet fit | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel (private)$featureSchema` | R6 private field | Retain sorted fitted feature IDs | Starts `NULL`; set after persistence | Stored `PlceFeatureSchema` | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel (private)$fittedFeatures` | R6 private field | Retain reference metadata for alignment | Starts `NULL`; set after persistence | Stored snapshot list | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel (private)$selectedLambda` | R6 private field | Pin scoring to the fitted penalty | Starts `NULL`; set after persistence | Stored positive scalar | `../R/GlmnetOutcomeModel.R` |
+| `GlmnetOutcomeModel (private)$treatmentCovariateId` | R6 private field | Track the exempt feature | Defaults `NULL`; validated at initialization | Stored optional numeric ID | `../R/GlmnetOutcomeModel.R` |
+| `createGlmnetPenaltyFactor` | Internal function | Translate treatment ID into a fitted column penalty | `covariateMap`, column count, optional treatment ID | Aligned vector with zero at the treatment column and ones elsewhere, or `NULL` | `../R/GlmnetOutcomeModel.R` |
+| `createGlmnetFolds` | Internal function | Generate deterministic CV assignments | Outcome vector `y`, glmnet settings (`outcomeType`, `nfolds`, `seed`) | Fold ID vector; stratifies binary labels, restores RNG state | `../R/GlmnetOutcomeModel.R` |
+| `PlpOutcomeModel` | Internal R6 class | Adapt prepared binary data to PatientLevelPrediction | PLP settings, optional treatment ID | Adapter with common fit/predict/state methods | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel$new` | Generated R6 constructor, internal | Create PLP adapter | Constructor arguments forwarded to `initialize` | Unfitted PLP adapter | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel$initialize` | Internal R6 initializer | Validate PLP configuration | `PlpOutcomeModelSettings`, `treatmentCovariateId = NULL` | Stores configuration and optional ID | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel$fit` | Internal R6 method | Train and save a PLP backend model | `PlceData`, validated binary training population, new/empty directory | Raw `plpModel`; saves `model/`, retains metadata and fitted risk window, closes temporary stores, logs lifecycle | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel$predict` | Internal R6 method | Score PLP probabilities and match them to requested rows | `PlceData`, ordered `rowId` frame | Ordered risk vector; works on a temporary local copy, logs lifecycle | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel$isFitted` | Internal R6 method | Check model and alignment metadata | None | Scalar logical | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel$getSettings` | Internal R6 method | Read original settings | None | Validated PLP settings without fit-local modifications | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel$clone` | Generated R6 method, internal | Copy the configured or fitted adapter | `deep = FALSE` | Cloned R6 instance | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel (private)$settings` | R6 private field | Retain original caller configuration | Starts `NULL`; set at initialization | Stored backend settings | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel (private)$plpModel` | R6 private field | Retain backend fit | Starts `NULL`; set after persistence | Stored raw PLP model | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel (private)$featureSchema` | R6 private field | Retain sorted fitted covariate IDs | Starts `NULL`; set after persistence | Stored `PlceFeatureSchema` | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel (private)$fittedFeatures` | R6 private field | Retain reference metadata for alignment | Starts `NULL`; set after persistence | Stored snapshot list | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel (private)$riskWindowStart` | R6 private field | Preserve the fitted risk-window start for scoring | Starts `NULL`; set from study settings after persistence | Stored day offset | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel (private)$riskWindowEnd` | R6 private field | Preserve fitted end and PLP prediction time point | Starts `NULL`; set from study settings after persistence | Stored day offset | `../R/PlpOutcomeModel.R` |
+| `PlpOutcomeModel (private)$treatmentCovariateId` | R6 private field | Track the optional Ridge exemption ID | Defaults `NULL`; validated at initialization | Stored optional numeric ID | `../R/PlpOutcomeModel.R` |
+| `createPlpPopulation` | Internal function | Prepare PLP row and risk-window metadata | Requested/training population, source population, start and end of fitted window | Frame with subject IDs and cohort start dates added by matching `rowId`; PLP metadata attribute | `../R/PlpOutcomeModel.R` |
+| `createPlpData` | Internal function | Assemble the dependency's `plpData` input | Open `PlceData` | PLP-tagged list with adapter-owned covariate copy and scrubbed database/covariate settings metadata | `../R/PlpOutcomeModel.R` |
+| `closePlpCovariateData` | Internal function | Release a temporary PLP copy | `plpData` or `NULL` | Attempts close; suppresses cleanup errors; invisible `NULL` | `../R/PlpOutcomeModel.R` |
+| `projectPlpCovariates` | Internal function | Apply fitted references on a temporary prediction store | Adapter-owned `CovariateData`, fitted feature snapshot | Replaces references and deletes rows for unrecognized features in place; returns `covariateData` invisibly | `../R/PlpOutcomeModel.R` |
+| `getPlpPopulationRowCount` | Internal function | Count rows for log metadata | Candidate population | Row count or `0L` for non-frame input | `../R/PlpOutcomeModel.R` |
+| `isPlpIdVector` | Internal function | Check PLP exclusion and inclusion ID vector shape | Candidate plain numeric or character vector | Logical; rejects non-atomic, dimensional, classed, non-numeric/non-character, or missing values | `../R/PlpOutcomeModel.R` |
+| `validatePlpRidgeSelection` | Internal function | Ensure an explicit Ridge feature selection retains treatment | `includeCovariateIds`, treatment feature ID | Invisible `NULL` for valid input; errors for incompatible selection | `../R/PlpOutcomeModel.R` |
+| `preparePlpTreatmentSettings` | Internal function | Make recognized PLP Ridge treatment exemption fit-local | PLP model settings, optional treatment ID | Original settings or modified copy with treatment ID in prior exclusions | `../R/PlpOutcomeModel.R` |
+| `validatePlpPredictions` | Internal function | Match one PLP prediction to each requested row | Prediction frame with `rowId`/`value`, ordered requested IDs | Finite numeric vector in requested order; probability range checked by caller | `../R/PlpOutcomeModel.R` |
+
+### Shared validation and logging
+
+| Symbol or signature | Kind and visibility | Purpose | Inputs and defaults | Returns and side effects | Source file |
+|---|---|---|---|---|---|
+| `validateRowIds` | Internal function | Validate plain finite whole-valued IDs | Numeric IDs, diagnostic name, `requireUnique = TRUE`, `allowEmpty = FALSE` | Invisible IDs or error | `../R/ValidationLogging.R` |
+| `validateCovariateRefIds` | Internal function | Validate unique reference IDs | Whole-valued finite numeric covariate IDs | Invisible IDs or error | `../R/ValidationLogging.R` |
+| `validateBinaryValues` | Internal function | Require data encoded as 0/1 | Nonempty integer/double vector, diagnostic name | Invisible input or error | `../R/ValidationLogging.R` |
+| `createFeatureSchema` | Internal function | Normalize reference IDs to fitted column order | Reference frame or collectable table with `covariateId` | `PlceFeatureSchema` list with sorted numeric IDs | `../R/ValidationLogging.R` |
+| `PlceFeatureSchema` | Internal S3 tag | Record the ordered fitted ID set | List with `covariateIds` | Schema consumed by alignment and glmnet persistence | `../R/ValidationLogging.R` |
+| `validateFeatureSchema` | Internal function | Validate exact ID equality when explicitly requested | Reference table and `PlceFeatureSchema` | Invisible `TRUE`; errors with missing/extra IDs; distinct from adapter alignment | `../R/ValidationLogging.R` |
+| `validateProbabilities` | Internal function | Validate an S/T prediction pair | Ordered `rowIds`, `mu0`/`mu1` vectors in `[0, 1]` | Invisible `TRUE` or error | `../R/ValidationLogging.R` |
+| `validateFittedState` | Internal function | Guard state-dependent methods | `isFitted` exactly `TRUE` | Invisible `TRUE` or error | `../R/ValidationLogging.R` |
+| `validatePlceData` | Internal function | Enforce data, training, and optional strict schema checks | `data`, `purpose` defaults to `"training"` (also `"prediction"`), `outcomeId = NULL`, `featureSchema = NULL` | Invisible data; logs and rethrows validation errors without closing caller data | `../R/ValidationLogging.R` |
+| `logPlceEvent` | Internal function | Emit approved lifecycle and validation metadata | `level` defaults to `"info"` (also `"warn"`, `"error"`, `"debug"`), event token, `fields = list()` | Aborts on invalid event or fields; logs formatted event through ParallelLogger (downgrading logger failures to a warning); invisible `NULL` | `../R/ValidationLogging.R` |
+| `validateOperationalFields` | Internal function | Enforce the logging field allowlist and value shapes | Empty or named metadata list | Scalar logical | `../R/ValidationLogging.R` |
+| `validateOperationalFields::isTextScalar` | Local function | Check text metadata shape | `value` | Logical; nonempty, nonmissing character scalar | `../R/ValidationLogging.R` |
+| `validateOperationalFields::isIdentifierScalar` | Local function | Check configured outcome ID metadata | `value` | Logical; positive whole-valued numeric scalar | `../R/ValidationLogging.R` |
+| `validateOperationalFields::isCountScalar` | Local function | Check count metadata | `value` | Logical; nonnegative whole-valued numeric scalar | `../R/ValidationLogging.R` |
+| `validateOperationalFields::isElapsedScalar` | Local function | Check duration metadata | `value` | Logical; nonnegative finite numeric scalar | `../R/ValidationLogging.R` |
+| `withPlceEvent` | Internal function | Wrap extraction with lifecycle events | Event prefix, approved fields, code expression | Evaluates expression and returns value; logs elapsed time or rethrows failure | `../R/ValidationLogging.R` |
+| `validateOutcomeModelOutputDirectory` | Internal function | Validate a destination and ensure it exists | Nonempty path to a new or empty directory | Invisible path; creates missing directories recursively | `../R/OutcomeModelUtilities.R` |
+| `validateOutcomeModelPopulationRowIds` | Internal function | Check requested IDs exist in the source store | `PlceData`, population with `rowId`, diagnostic name | Invisible population or error | `../R/OutcomeModelUtilities.R` |
+| `validateOutcomeModelPredictionPopulation` | Internal function | Validate ordered prediction frame shape | `PlceData`, data frame containing `rowId` | Invisible population; checks membership | `../R/OutcomeModelUtilities.R` |
+| `validateContinuousModelResponse` | Internal function | Align the Gaussian response by ID | Exact `rowId`, `value` frame with finite plain numeric values; requested population | Response vector in population order or error | `../R/OutcomeModelUtilities.R` |
+| `validateOutcomeModelPredictions` | Internal function | Check one prediction per requested row | Predictions, ordered IDs, outcome type | Invisible predictions; binary type requires `[0, 1]`, continuous type requires finite values | `../R/OutcomeModelUtilities.R` |
+| `logOutcomeModelEvent` | Internal function | Emit best-effort adapter lifecycle events | Log level, event token, operational fields | Logs through `logPlceEvent()`; suppresses logging errors | `../R/OutcomeModelUtilities.R` |
+
+## Examples
+
+The examples run in order against an installed copy of this checkout. From the
+package root with the development dependencies and Quarto's R engine available,
+install the checkout (`R CMD INSTALL .` into a library visible to Quarto) and
+run `quarto render .project/overview.qmd --to html --execute --no-cache`.
+The examples use a temporary DuckDB file with synthetic OMOP tables and
+temporary model directories, so they need no site credentials.
+
+| Capability and entry points | Example |
+|---|---|
+| `createPlceStudySettings()`, `getDbPlceData()`, multiple outcomes, `PlceData`, `toSparseMatrix()`, extraction logs | [Extract and inspect local data](#extract-data) |
+| `createSLearnerSettings()`, `createPlceLearner()`, fixed and cross-validated `createGlmnetOutcomeModelSettings()`, learner state, counterfactual risks, saved lambda, invalid rows and ignored interactions | [Fit and score S-learners](#fit-s) |
+| `createPlpOutcomeModelSettings()`, recognized PLP Ridge treatment exemption | [Fit a PLP Ridge S-learner](#fit-plp) |
+| `createTLearnerSettings()`, mixed PLP/glmnet dispatch and separate artifacts | [Fit a mixed-backend T-learner](#fit-t) |
+| Prediction on an independently extracted schema; extra/missing features and rejected metadata | [Align prediction features](#align-features) |
+| `createXLearnerSettings()`, `createLinearRegressionMetaModelSettings()`, Gaussian pseudo-outcome fits, propensity and benefit | [Fit an X-learner](#fit-x) |
+| `createRandomForestMetaModelSettings()`, valid configuration with unsupported fit | [Check the X fit boundary](#x-fit-boundary) |
+| Maintainer-only comparison of lambda selectors and treatment shrinkage | [Run the selector benchmark](#benchmark) |
+
+### Extract and inspect local data {#extract-data}
+
+Create 240 mock episodes with age and prior observation time as baseline
+covariates. Cohort `30` supplies the main outcome, `40` a second outcome. The
+fixture includes a prior event for subject `1`; extraction retains it for the
+fit-time exclusion rule. A temporary file appender captures extraction and fit
+events so you can verify when that rule takes effect.
+
+```{r}
+#| label: example-fixture
+#| output: false
+library(PatientLevelCausalEffect)
+
+workDirectory <- tempfile(pattern = "plce-overview-")
+dir.create(path = workDirectory)
+logFile <- file.path(workDirectory, "plce.log")
+loggerName <- basename(workDirectory)
+ParallelLogger::addDefaultFileLogger(fileName = logFile, name = loggerName)
+database <- file.path(workDirectory, "example.duckdb")
+connectionDetails <- DatabaseConnector::createDbiConnectionDetails(
+	dbms = "duckdb", drv = duckdb::duckdb(), dbdir = database
+)
+
+local({
+	connection <- DatabaseConnector::connect(connectionDetails = connectionDetails)
+	withr::defer(expr = DatabaseConnector::disconnect(connection = connection))
+
+	subjectId <- seq_len(240L)
+	indexDate <- as.Date("2020-01-01")
+	age <- 25L + (17L * subjectId) %% 55L
+	priorDays <- 100L + (13L * subjectId) %% 600L
+	treatment <- withr::with_seed(
+		seed = 24L,
+		code = stats::rbinom(n = length(subjectId), size = 1L, prob = 0.5)
+	)
+	risk <- stats::plogis(-0.2 + 0.03 * (age - 50) - 0.8 * treatment)
+	hasOutcome <- withr::with_seed(
+		seed = 25L,
+		code = stats::rbinom(n = length(subjectId), size = 1L, prob = risk) == 1L
+	)
+	eventSubjectId <- c(subjectId[hasOutcome], 1L, 2L)
+	eventDate <- indexDate + c(rep.int(x = 5L, times = sum(hasOutcome)), -10L, 7L)
+
+	tables <- list(
+		person = data.frame(person_id = subjectId, year_of_birth = 2020L - age),
+		observation_period = data.frame(
+			person_id = subjectId,
+			observation_period_start_date = indexDate - priorDays,
+			observation_period_end_date = indexDate + 90L
+		),
+		treatment_cohort = data.frame(
+			subject_id = subjectId,
+			cohort_definition_id = ifelse(test = treatment == 1L, yes = 10L, no = 20L),
+			cohort_start_date = indexDate,
+			cohort_end_date = indexDate + 30L
+		),
+		outcome_cohort = data.frame(
+			subject_id = eventSubjectId,
+			cohort_definition_id = c(rep.int(x = 30L, times = sum(hasOutcome) + 1L), 40L),
+			cohort_start_date = eventDate,
+			cohort_end_date = eventDate
+		)
+	)
+	for (tableName in names(tables)) {
+		DBI::dbWriteTable(conn = connection, name = tableName, value = tables[[tableName]])
+	}
+})
+```
+
+```{r}
+#| label: example-extract
+#| message: false
+#| output: false
+studySettings <- createPlceStudySettings(
+	targetId = 10L, comparatorId = 20L, outcomeIds = c(30L, 40L), riskWindowEnd = 14L
+)
+extractFixture <- function(covariateSettings) {
+	getDbPlceData(
+		connectionDetails = connectionDetails,
+		cdmDatabaseSchema = "main",
+		cohortDatabaseSchema = "main",
+		cohortTable = "treatment_cohort",
+		plceStudySettings = studySettings,
+		covariateSettings = covariateSettings,
+		outcomeTable = "outcome_cohort"
+	)
+}
+data <- extractFixture(covariateSettings = FeatureExtraction::createCovariateSettings(
+	useDemographicsAge = TRUE, useDemographicsPriorObservationTime = TRUE
+))
+extractionEvent <- grep(
+	pattern = "PatientLevelCausalEffect event=extraction.completed",
+	x = readLines(con = logFile),
+	fixed = TRUE,
+	value = TRUE
+)
+events <- dplyr::collect(data@outcomes)
+allRows <- toSparseMatrix(data)
+requested <- data.frame(rowId = c(8, 3, 5))
+subsetRows <- toSparseMatrix(data = data, population = requested)
+stopifnot(
+	methods::is(object = data, class2 = "PlceData"),
+	length(extractionEvent) == 1L,
+	grepl(pattern = "outcome_count=2", x = extractionEvent, fixed = TRUE),
+	setequal(x = events$outcomeId, y = studySettings$outcomeIds),
+	any(events$daysToEvent < 0),
+	identical(x = dim(allRows$dataMatrix), y = c(240L, 2L)),
+	identical(x = subsetRows$population, y = requested),
+	identical(x = subsetRows$covariateMap, y = allRows$covariateMap)
+)
+```
+
+```{r}
+subsetRows$covariateRef[, c("covariateId", "covariateName")]
+as.matrix(subsetRows$dataMatrix)
+```
+
+### Fit and score S-learners {#fit-s}
+
+The factory returns an unfitted S-learner. Fit a fixed Ridge penalty, request
+predictions out of row order, and inspect the saved model. A fixed-lambda
+fit records the selector setting but does not use it. The fit log reports
+239 eligible training rows after excluding the prior event.
+
+```{r}
+#| label: example-s-fixed
+#| message: false
+#| output: false
+fixed <- createGlmnetOutcomeModelSettings(alpha = 0, lambda = 0.05)
+sSettings <- createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = fixed)
+sLearner <- createPlceLearner(plceSettings = sSettings)
+stopifnot(
+	inherits(x = sLearner, what = "SLearner"),
+	!sLearner$isFitted(),
+	identical(x = sLearner$getSettings(), y = sSettings)
+)
+unfitted <- tryCatch(
+	expr = sLearner$predict(data = data, population = requested),
+	error = conditionMessage
+)
+stopifnot(grepl(pattern = "Call fit()", x = unfitted, fixed = TRUE))
+
+sDirectory <- file.path(workDirectory, "s-fixed")
+sLearner$fit(data = data, outputDirectory = sDirectory)
+sPredictions <- sLearner$predict(data = data, population = requested)
+sArtifact <- readRDS(file = file.path(sDirectory, "model.rds"))
+fitEvent <- grep(
+	pattern = "PatientLevelCausalEffect event=s_learner.fit.completed",
+	x = readLines(con = logFile),
+	fixed = TRUE,
+	value = TRUE
+)
+stopifnot(
+	sLearner$isFitted(),
+	length(fitEvent) == 1L,
+	grepl(pattern = "row_count=239", x = fitEvent, fixed = TRUE),
+	inherits(x = sLearner$getModel(), what = "glmnet"),
+	identical(x = sArtifact$selectedLambda, y = fixed$lambda),
+	999 %in% sArtifact$featureSchema$covariateIds,
+	!999 %in% toSparseMatrix(data)$covariateMap$covariateId,
+	identical(x = sPredictions$rowId, y = requested$rowId),
+	isTRUE(all.equal(target = sPredictions$plce, current = sPredictions$mu0 - sPredictions$mu1))
+)
+
+duplicateRows <- tryCatch(
+	expr = sLearner$predict(data = data, population = data.frame(rowId = c(3, 3))),
+	error = conditionMessage
+)
+stopifnot(grepl(pattern = "unique whole-number", x = duplicateRows, fixed = TRUE))
+```
+
+```{r}
+sPredictions
+duplicateRows
+```
+
+For CV, fit each rule with the same fold count and seed. The saved penalty
+matches the corresponding field of the `cv.glmnet` object. The first run uses
+the default selector. The second explicitly requests an interaction with one
+baseline feature and checks that fitting warns and ignores it.
+
+```{r}
+#| label: example-s-cv
+#| message: false
+#| output: false
+cvSettings <- list(
+	createGlmnetOutcomeModelSettings(alpha = 0, nfolds = 5L, seed = 12L),
+	createGlmnetOutcomeModelSettings(
+		alpha = 0, nfolds = 5L, seed = 12L, lambdaSelection = "lambda.min"
+	)
+)
+selectedLambdas <- lapply(X = cvSettings, FUN = function(settings) {
+	selector <- settings$lambdaSelection
+	requestInteraction <- selector == "lambda.min"
+	learnerSettings <- if (requestInteraction) {
+		createSLearnerSettings(
+			outcomeId = 30L,
+			outcomeModelSettings = settings,
+			interactionCovariateIds = allRows$covariateMap$covariateId[1L]
+		)
+	} else {
+		createSLearnerSettings(outcomeId = 30L, outcomeModelSettings = settings)
+	}
+	learner <- createPlceLearner(plceSettings = learnerSettings)
+	outputDirectory <- file.path(workDirectory, selector)
+	fitWarnings <- character()
+	withCallingHandlers(
+		expr = learner$fit(data = data, outputDirectory = outputDirectory),
+		warning = function(condition) {
+			fitWarnings <<- c(fitWarnings, conditionMessage(condition))
+			invokeRestart("muffleWarning")
+		}
+	)
+	artifact <- readRDS(file = file.path(outputDirectory, "model.rds"))
+	interactionIgnored <- any(grepl(
+		pattern = "interactions are not yet supported",
+		x = fitWarnings,
+		fixed = TRUE
+	))
+	stopifnot(
+		inherits(x = learner$getModel(), what = "cv.glmnet"),
+		identical(x = artifact$settings$lambdaSelection, y = selector),
+		identical(x = artifact$selectedLambda, y = learner$getModel()[[selector]]),
+		identical(x = interactionIgnored, y = requestInteraction)
+	)
+	data.frame(
+		selector = selector,
+		lambda = artifact$selectedLambda,
+		interactionIgnored = interactionIgnored
+	)
+})
+```
+
+```{r}
+do.call(what = rbind, args = selectedLambdas)
+```
+
+### Fit a PLP Ridge S-learner {#fit-plp}
+
+Swap in a PLP Ridge spec. The saved PLP fit records a treatment exclusion;
+the original PLP settings stay unchanged.
+
+```{r}
+#| label: example-plp-ridge
+#| message: false
+#| output: false
+ridge <- PatientLevelPrediction::setRidgeRegression(seed = 1L, threads = 1L)
+plpSettings <- createPlpOutcomeModelSettings(
+	modelSettings = ridge,
+	hyperParameterSettings = PatientLevelPrediction::createHyperparameterSettings()
+)
+plpLearner <- createPlceLearner(plceSettings = createSLearnerSettings(
+	outcomeId = 30L, outcomeModelSettings = plpSettings
+))
+plpDirectory <- file.path(workDirectory, "s-plp")
+plpLearner$fit(data = data, outputDirectory = plpDirectory)
+plpPredictions <- plpLearner$predict(data = data, population = requested)
+exclusions <- plpLearner$getModel()$modelDesign$modelSettings$param$priorParams$exclude
+stopifnot(
+	file.exists(file.path(plpDirectory, "model", "modelDesign.json")),
+	"999" %in% as.character(exclusions),
+	!999 %in% plpLearner$getSettings()$outcomeModelSettings$
+		modelSettings$param$priorParams$exclude,
+	identical(x = plpPredictions$rowId, y = requested$rowId),
+	all(plpPredictions$mu0 >= 0 & plpPredictions$mu0 <= 1),
+	all(plpPredictions$mu1 >= 0 & plpPredictions$mu1 <= 1)
+)
+```
+
+```{r}
+exclusions
+plpPredictions
+```
+
+### Fit a mixed-backend T-learner {#fit-t}
+
+Fit the target arm with PLP and the comparator with fixed-lambda glmnet.
+`$getModel()` exposes both raw fits; `$predict()` uses their adapters.
+
+```{r}
+#| label: example-t
+#| message: false
+#| output: false
+tSettings <- createTLearnerSettings(
+	outcomeId = 30L,
+	targetOutcomeModelSettings = plpSettings,
+	comparatorOutcomeModelSettings = fixed
+)
+tLearner <- createPlceLearner(plceSettings = tSettings)
+tDirectory <- file.path(workDirectory, "t-mixed")
+tLearner$fit(data = data, outputDirectory = tDirectory)
+tModels <- tLearner$getModel()
+tPredictions <- tLearner$predict(data = data, population = requested)
+stopifnot(
+	inherits(x = tLearner, what = "TLearner"),
+	tLearner$isFitted(),
+	identical(x = names(tModels), y = c("target", "comparator")),
+	inherits(x = tModels$target, what = "plpModel"),
+	inherits(x = tModels$comparator, what = "glmnet"),
+	file.exists(file.path(tDirectory, "target", "model", "modelDesign.json")),
+	file.exists(file.path(tDirectory, "comparator", "model.rds")),
+	identical(x = tPredictions$rowId, y = requested$rowId)
+)
+```
+
+```{r}
+tPredictions
+```
+
+### Align prediction features {#align-features}
+
+Extract the fixture again, retaining age, omitting prior observation time, and
+adding index year. The omitted feature declares `missingMeansZero = "Y"` in
+the fitted reference. The prediction-only feature is ignored. This exercises
+both alignment paths in the mixed-backend T-learner. It is a schema test;
+deliberately dropping an available baseline feature is not a study design.
+
+```{r}
+#| label: example-alignment
+#| message: false
+#| output: false
+predictionData <- extractFixture(covariateSettings = FeatureExtraction::createCovariateSettings(
+	useDemographicsAge = TRUE, useDemographicsIndexYear = TRUE
+))
+fittedIds <- allRows$covariateMap$covariateId
+predictionIds <- toSparseMatrix(predictionData)$covariateMap$covariateId
+alignedPredictions <- tLearner$predict(data = predictionData, population = requested)
+stopifnot(
+	length(setdiff(x = fittedIds, y = predictionIds)) == 1L,
+	length(setdiff(x = predictionIds, y = fittedIds)) == 1L,
+	identical(x = alignedPredictions$rowId, y = requested$rowId)
+)
+
+badReference <- dplyr::collect(predictionData$covariateRef)
+ageRow <- badReference$covariateId %in% intersect(x = fittedIds, y = predictionIds)
+badReference$conceptId[ageRow] <- 42
+predictionData$covariateRef <- badReference
+metadataError <- tryCatch(
+	expr = tLearner$predict(data = predictionData, population = requested),
+	error = conditionMessage
+)
+stopifnot(grepl(pattern = "conceptId differs", x = metadataError, fixed = TRUE))
+Andromeda::close(predictionData)
+```
+
+```{r}
+alignedPredictions
+metadataError
+```
+
+### Fit an X-learner {#fit-x}
+
+Use the binary glmnet settings for the two outcome models and the propensity
+model. Give both arms Gaussian lasso meta-models for their continuous
+pseudo-outcomes, with a fixed penalty for target and CV for comparator. Check
+that the five model artifacts exist and that prediction combines the two
+meta-models using the reported propensity.
+
+```{r}
+#| label: example-x
+#| message: false
+#| output: false
+metaSettings <- createLinearRegressionMetaModelSettings(lambda = 0.05)
+xSettings <- createXLearnerSettings(
+	outcomeId = 30L,
+	targetOutcomeModelSettings = fixed,
+	comparatorOutcomeModelSettings = fixed,
+	weightsModelSettings = fixed,
+	targetMetaModelSettings = metaSettings,
+	comparatorMetaModelSettings = createLinearRegressionMetaModelSettings(nfolds = 5L)
+)
+xLearner <- createPlceLearner(plceSettings = xSettings)
+xDirectory <- file.path(workDirectory, "x-glmnet")
+xLearner$fit(data = data, outputDirectory = xDirectory)
+xPredictions <- xLearner$predict(data = data, population = requested)
+xModelDirectories <- c("target", "comparator", "weights", "target-meta", "comparator-meta")
+stopifnot(
+	inherits(x = xLearner, what = "XLearner"),
+	xLearner$isFitted(),
+	identical(
+		x = names(xLearner$getModel()),
+		y = c("targetOutcome", "comparatorOutcome", "weights", "targetMeta", "comparatorMeta")
+	),
+	inherits(x = xLearner$getModel()$comparatorMeta, what = "cv.glmnet"),
+	all(file.exists(file.path(xDirectory, xModelDirectories, "model.rds"))),
+	identical(x = xPredictions$rowId, y = requested$rowId),
+	isTRUE(all.equal(
+		target = xPredictions$plce,
+		current = with(data = xPredictions, expr = weight * tau_0 + (1 - weight) * tau_1)
+	))
+)
+```
+
+```{r}
+xPredictions
+```
+
+### Check the X fit boundary {#x-fit-boundary}
+
+The forest settings constructor and X factory accept the configuration. `$fit()`
+reports that only linear-regression meta-models are supported.
+
+```{r}
+#| label: example-x-validation
+#| message: false
+#| output: false
+forest <- createRandomForestMetaModelSettings(numberOfTrees = 100L)
+forestSettings <- xSettings
+forestSettings$targetMetaModelSettings <- forest
+forestLearner <- createPlceLearner(plceSettings = forestSettings)
+forestError <- tryCatch(
+	expr = forestLearner$fit(data = data, outputDirectory = file.path(workDirectory, "x-forest")),
+	error = conditionMessage
+)
+stopifnot(
+	inherits(x = forest, what = "RandomForestMetaModelSettings"),
+	!forestLearner$isFitted(),
+	grepl(pattern = "supports only linear-regression meta-models", x = forestError, fixed = TRUE)
+)
+Andromeda::close(data)
+ParallelLogger::unregisterLogger(x = loggerName)
+unlink(x = workDirectory, recursive = TRUE)
+```
+
+```{r}
+forestError
+```
+
+### Run the selector benchmark {#benchmark}
+
+The [developer benchmark](../extras/evaluateGlmnetCvSelection.R) compares
+`lambda.1se` and `lambda.min` with and without treatment shrinkage for Ridge
+(`alpha = 0`) binary S-learners on matched simulated samples. It uses internal
+adapters to create the all-penalized comparison and checks the public S-learner
+against the treatment-exempt `lambda.1se` adapter on scenario 1, replicate 1.
+Run it separately from the repository root in the active `renv` with a new
+output path and an existing parent directory:
+
+```sh
+Rscript extras/evaluateGlmnetCvSelection.R /path/to/metrics.csv
+```
+
+Expect 600 CSV rows and a paired summary printed to the console. The
+[recorded run](validation/glmnet-cv-selection.md) documents the simulation
+settings, output, and default-selector decision. The full benchmark runs
+outside the default render.
+
+## What changed and why
+
+| Date | Change | Rationale and evidence |
+|---|---|---|
+| 2026-10-07 to 2026-10-08 | Added outcome-neutral local storage, outcome-specific population derivation, and a PLP adapter. | Reuse the same extracted data across outcomes and pass eligible episodes through the PLP model interface. See [objectives](OBJECTIVES.md) and commits `0a965d0`, `f8e0d98`, `7ec314a`. |
+| 2026-10-14 to 2026-10-22 | Added non-mutating S treatment preparation, T fitting/prediction, sparse conversion, and separate PLP/glmnet model specs. Renamed the package from `OmopCate` and adopted `Plce` API names. | Provide counterfactual copies and independent model backends through one learner interface. See [treatment copy contract](TASKS/004-nonmutating-treatment-covariate.md) and commits `6b14c3a`, `66851a7`, `7d2f793`, `3ef3168`, `c4e5f97`, `e60dd81`, `21e3507`, `7695dad`. |
+| 2026-11-03 to 2026-11-23 | Added X configuration, pseudo-outcomes, propensity and Gaussian meta-model fitting, and X fit/predict dispatch. | Estimate heterogeneous benefit from arm-specific pseudo-outcomes and combine predictions with fitted propensity. See [X settings specification](TASKS/010-x-learner-settings-constructors.md) and commits `839abad`, `f759349`, `66ac1db`, `d72dbf0`, `8c24771`, `d3bfad7`, `d69de15`. |
+| 2026-12-15 | Added fitted-reference alignment in both backends. | Independently extracted cohorts can differ in observed feature IDs. Preserve fitted feature order and reject conflicting definitions. See [schema alignment](TASKS/012-prediction-schema-alignment.md) and commit `9b4cf22`. |
+| 2026-12-15 | Exempted treatment from direct shrinkage in glmnet and recognized PLP Ridge S-learners. | Penalizing treatment directly can shrink the estimated risk contrast. See [treatment penalty](TASKS/013-s-learner-treatment-penalty.qmd) and commit `65acfc3`. |
+| 2026-12-15 | Added `lambdaSelection`, retaining `lambda.1se` as the default. Older settings without a selector receive the same default at fit time. | Allow explicit comparison with `lambda.min`; mixed benchmark results did not justify changing the shared default. See [lambda selection](TASKS/014-glmnet-cv-lambda-selection.qmd), [benchmark decision](validation/glmnet-cv-selection.md), and commit `fe0b070`. |
