@@ -131,29 +131,54 @@ testthat::test_that(
 			expected = stats::coef(result$fittedModel)
 		)
 		testthat::expect_identical(object = artifact$outcomeType, expected = "continuous")
+		testthat::expect_true(object = is.data.frame(artifact$featureScales))
+		testthat::expect_identical(
+			object = names(artifact$featureScales),
+			expected = c("covariateId", "scale")
+		)
+		testthat::expect_equal(
+			object = artifact$featureScales,
+			expected = data.frame(
+				covariateId = c(101, 102),
+				scale = c(12, max(abs(sin(seq_len(12L))))),
+				stringsAsFactors = FALSE
+			)
+		)
 
+		rawCovariates <- PatientLevelCausalEffect:::extractCyclopsCovariates(
+			data = fixture$data,
+			population = fixture$population,
+			featureSchema = artifact$featureSchema
+		)
+		scaledCovariates <- PatientLevelCausalEffect:::applyCyclopsFeatureScales(
+			covariates = rawCovariates,
+			featureScales = artifact$featureScales
+		)
 		rawPredictions <- stats::predict(
 			object = result$fittedModel,
 			newOutcomes = data.frame(
 				rowId = as.numeric(fixture$population$rowId),
 				stringsAsFactors = FALSE
 			),
-			newCovariates = PatientLevelCausalEffect:::extractCyclopsCovariates(
-				data = fixture$data,
-				population = fixture$population,
-				featureSchema = artifact$featureSchema
-			)
+			newCovariates = scaledCovariates
 		)
 		expectedPredictions <- PatientLevelCausalEffect:::alignCyclopsPredictions(
 			predictions = rawPredictions,
 			requestedRowIds = fixture$population$rowId
 		)
+		expectedInSample <- PatientLevelCausalEffect:::alignCyclopsPredictions(
+			predictions = stats::predict(object = result$fittedModel),
+			requestedRowIds = fixture$population$rowId
+		)
+		modelPredictions <- result$metaModel$predict(
+			data = fixture$data,
+			population = fixture$population[, "rowId", drop = FALSE]
+		)
+		testthat::expect_equal(object = modelPredictions, expected = expectedPredictions)
 		testthat::expect_equal(
-			object = result$metaModel$predict(
-				data = fixture$data,
-				population = fixture$population[, "rowId", drop = FALSE]
-			),
-			expected = expectedPredictions
+			object = modelPredictions,
+			expected = expectedInSample,
+			tolerance = 1e-10
 		)
 		testthat::expect_identical(object = fixture$population, expected = originalPopulation)
 		testthat::expect_identical(object = settings, expected = originalSettings)

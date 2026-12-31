@@ -22,10 +22,13 @@ separate target and comparator outcome models; X-learners fit arm-specific
 outcome models, a propensity weights model, and Cyclops linear-regression
 meta-models on arm-specific pseudo-outcomes (random-forest meta-model
 fitting is not yet supported). Adapters save fitted models and normalize
-binary
-predictions to probabilities. \code{getModel()} returns the raw fitted backend
-model for S-learners, a named \code{target}/\code{comparator} list for T-learners,
-or a named \code{targetOutcome}/\code{comparatorOutcome}/\code{weights}/\code{targetMeta}/
+binary predictions to probabilities. During X-learner prediction, finite
+out-of-range meta-model predictions (\code{tau_0}, \code{tau_1}) outside \verb{[-1, 1]}
+are clamped to \verb{[-1, 1]} before propensity weighting with a warning and an
+operational \code{x_learner.predict.meta_clipped} log event, whereas non-finite
+predictions abort. \code{getModel()} returns the raw fitted backend model for
+S-learners, a named \code{target}/\code{comparator} list for T-learners, or a named
+\code{targetOutcome}/\code{comparatorOutcome}/\code{weights}/\code{targetMeta}/
 \code{comparatorMeta} list for X-learners. S- and T-learner prediction returns
 \code{rowId}, \code{mu0}, \code{mu1}, and \code{plce}; X-learner prediction returns \code{rowId},
 \code{tau_0}, \code{tau_1}, \code{weight}, and \code{plce}.

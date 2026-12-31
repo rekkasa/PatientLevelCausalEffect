@@ -607,22 +607,43 @@ XLearner <- R6::R6Class(
 						rowIds = population$rowId,
 						outcomeType = "binary"
 					)
-					if (any(tau_0 < -1 | tau_0 > 1) ||
-						any(tau_1 < -1 | tau_1 > 1)) {
-						rlang::abort(
-							message = stringr::str_c(
-								"X-learner meta-model predictions must be finite ",
-								"values in [-1, 1]."
+					clippedTau0Count <- sum(tau_0 < -1 | tau_0 > 1)
+					clippedTau1Count <- sum(tau_1 < -1 | tau_1 > 1)
+					if (clippedTau0Count > 0L || clippedTau1Count > 0L) {
+						if (clippedTau0Count > 0L) {
+							tau_0 <- clampToRiskDifferenceBounds(values = tau_0)
+						}
+						if (clippedTau1Count > 0L) {
+							tau_1 <- clampToRiskDifferenceBounds(values = tau_1)
+						}
+						logSLearnerEvent(
+							level = "warn",
+							event = "x_learner.predict.meta_clipped",
+							fields = list(
+								learner_type = "X",
+								clipped_tau0_count = clippedTau0Count,
+								clipped_tau1_count = clippedTau1Count
 							)
+						)
+						warning(
+							stringr::str_c(
+								"Clipped X-learner meta-model predictions to [-1, 1] ",
+								"(tau_0: ",
+								clippedTau0Count,
+								", tau_1: ",
+								clippedTau1Count,
+								")."
+							),
+							call. = FALSE
 						)
 					}
 					plce <- weight * tau_0 + (1 - weight) * tau_1
-					if (anyNA(plce) || !all(is.finite(plce)) ||
-						any(plce < -1 | plce > 1)) {
+					if (anyNA(plce) || !all(is.finite(plce))) {
 						rlang::abort(
 							message = "plce must contain finite values in [-1, 1]."
 						)
 					}
+					plce <- clampToRiskDifferenceBounds(values = plce)
 					result <- data.frame(
 						rowId = population$rowId,
 						tau_0 = tau_0,
@@ -773,6 +794,15 @@ validateLearnerSettings <- function(plceSettings) {
 	invisible(plceSettings)
 }
 
+clampToRiskDifferenceBounds <- function(values) {
+	if (!is.numeric(values) || !is.null(dim(values)) ||
+		inherits(x = values, what = "integer64") ||
+		anyNA(values) || !all(is.finite(values))) {
+		rlang::abort(message = "values must contain finite numeric values.")
+	}
+	pmin(pmax(values, -1), 1)
+}
+
 logSLearnerEvent <- function(level, event, fields) {
 	try(
 		expr = logPlceEvent(level = level, event = event, fields = fields),
@@ -795,10 +825,13 @@ newConfiguredLearner <- function(learnerClass, plceSettings) {
 #'   outcome models, a propensity weights model, and Cyclops linear-regression
 #'   meta-models on arm-specific pseudo-outcomes (random-forest meta-model
 #'   fitting is not yet supported). Adapters save fitted models and normalize
-#'   binary
-#'   predictions to probabilities. `getModel()` returns the raw fitted backend
-#'   model for S-learners, a named `target`/`comparator` list for T-learners,
-#'   or a named `targetOutcome`/`comparatorOutcome`/`weights`/`targetMeta`/
+#'   binary predictions to probabilities. During X-learner prediction, finite
+#'   out-of-range meta-model predictions (`tau_0`, `tau_1`) outside `[-1, 1]`
+#'   are clamped to `[-1, 1]` before propensity weighting with a warning and an
+#'   operational `x_learner.predict.meta_clipped` log event, whereas non-finite
+#'   predictions abort. `getModel()` returns the raw fitted backend model for
+#'   S-learners, a named `target`/`comparator` list for T-learners, or a named
+#'   `targetOutcome`/`comparatorOutcome`/`weights`/`targetMeta`/
 #'   `comparatorMeta` list for X-learners. S- and T-learner prediction returns
 #'   `rowId`, `mu0`, `mu1`, and `plce`; X-learner prediction returns `rowId`,
 #'   `tau_0`, `tau_1`, `weight`, and `plce`.

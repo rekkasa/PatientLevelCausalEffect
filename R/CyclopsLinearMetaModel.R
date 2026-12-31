@@ -141,13 +141,220 @@ alignCyclopsPredictions <- function(predictions, requestedRowIds) {
 	aligned
 }
 
+#' Validate stored per-covariate feature scales
+#'
+#' @param featureScales Data frame with columns `covariateId` and `scale`.
+#' @returns Invisibly returns `featureScales`.
+#' @keywords internal
+#' @noRd
+validateCyclopsFeatureScales <- function(featureScales) {
+	if (!is.data.frame(featureScales) ||
+		!identical(x = names(featureScales), y = c("covariateId", "scale"))) {
+		rlang::abort(
+			"featureScales must contain unique covariateId values and positive finite scales."
+		)
+	}
+	covariateIds <- featureScales$covariateId
+	scales <- featureScales$scale
+	validIds <- is.numeric(covariateIds) &&
+		is.null(dim(covariateIds)) &&
+		!is.object(covariateIds) &&
+		length(covariateIds) == nrow(featureScales) &&
+		!anyNA(covariateIds) &&
+		all(is.finite(covariateIds)) &&
+		all(covariateIds == floor(covariateIds)) &&
+		!anyDuplicated(covariateIds)
+	validScales <- is.numeric(scales) &&
+		is.null(dim(scales)) &&
+		!is.object(scales) &&
+		length(scales) == nrow(featureScales) &&
+		!anyNA(scales) &&
+		all(is.finite(scales)) &&
+		all(scales > 0)
+	if (!validIds || !validScales) {
+		rlang::abort(
+			"featureScales must contain unique covariateId values and positive finite scales."
+		)
+	}
+	invisible(featureScales)
+}
+
+#' Compute per-covariate scaling factors from sparse training covariates
+#'
+#' @param covariates Post-dedup data frame with numeric columns `rowId`,
+#'   `covariateId`, and `covariateValue`.
+#' @param populationRowCount Total number of rows in the training population.
+#' @param normalize Scaling mode: `"max"`, `"stdev"`, or `"none"`.
+#' @returns A data frame with columns `covariateId` and `scale`.
+#' @keywords internal
+#' @noRd
+computeCyclopsFeatureScales <- function(covariates, populationRowCount, normalize) {
+	validNormalize <- is.character(normalize) &&
+		is.null(dim(normalize)) &&
+		!is.object(normalize) &&
+		length(normalize) == 1L &&
+		!is.na(normalize) &&
+		normalize %in% c("max", "stdev", "none")
+	if (!validNormalize) {
+		rlang::abort("normalize must be one of max, stdev, or none.")
+	}
+	validRowCount <- is.numeric(populationRowCount) &&
+		is.null(dim(populationRowCount)) &&
+		!is.object(populationRowCount) &&
+		length(populationRowCount) == 1L &&
+		!is.na(populationRowCount) &&
+		is.finite(populationRowCount) &&
+		populationRowCount >= 1 &&
+		populationRowCount == floor(populationRowCount)
+	if (!validRowCount) {
+		rlang::abort("populationRowCount must be a positive whole number.")
+	}
+	if (!is.data.frame(covariates) ||
+		!all(c("covariateId", "covariateValue") %in% names(covariates))) {
+		rlang::abort("covariates must be a data.frame containing covariateId and covariateValue.")
+	}
+	covariateIds <- covariates$covariateId
+	validIds <- is.numeric(covariateIds) &&
+		is.null(dim(covariateIds)) &&
+		!is.object(covariateIds) &&
+		length(covariateIds) == nrow(covariates) &&
+		!anyNA(covariateIds) &&
+		all(is.finite(covariateIds)) &&
+		all(covariateIds == floor(covariateIds))
+	if (!validIds) {
+		rlang::abort("covariates$covariateId must contain finite whole-number numeric values.")
+	}
+	covariateValues <- covariates$covariateValue
+	validValues <- is.numeric(covariateValues) &&
+		is.null(dim(covariateValues)) &&
+		!is.object(covariateValues) &&
+		length(covariateValues) == nrow(covariates) &&
+		!anyNA(covariateValues) &&
+		all(is.finite(covariateValues))
+	if (!validValues) {
+		rlang::abort("covariates$covariateValue must contain finite numeric values.")
+	}
+	emptyScales <- data.frame(
+		covariateId = numeric(),
+		scale = numeric(),
+		stringsAsFactors = FALSE
+	)
+	if (identical(x = normalize, y = "none") || nrow(covariates) == 0L) {
+		return(emptyScales)
+	}
+	# Sort numerically to avoid character coercion loss on large covariate IDs.
+	ord <- order(covariateIds)
+	sortedIds <- as.numeric(covariateIds[ord])
+	sortedValues <- as.numeric(covariateValues[ord])
+	nEntries <- length(sortedIds)
+	runStarts <- which(c(TRUE, sortedIds[-1L] != sortedIds[-nEntries]))
+	runEnds <- c(runStarts[-1L] - 1L, nEntries)
+	uniqueIds <- sortedIds[runStarts]
+	scales <- numeric(length(uniqueIds))
+	nRows <- as.numeric(populationRowCount)
+	for (k in seq_along(uniqueIds)) {
+		vals <- sortedValues[runStarts[[k]]:runEnds[[k]]]
+		if (length(vals) > nRows) {
+			rlang::abort("Covariate entries exceed populationRowCount for a covariate.")
+		}
+		maxAbs <- max(abs(vals))
+		if (identical(x = normalize, y = "max")) {
+			if (maxAbs > 0) {
+				scales[[k]] <- maxAbs
+			} else {
+				scales[[k]] <- 1
+			}
+		} else if (maxAbs == 0) {
+			scales[[k]] <- 1
+		} else if (all(vals == 1)) {
+			# Keep sparse binary 0/1 indicators unscaled.
+			scales[[k]] <- 1
+		} else {
+			# Rescale by maxAbs before squaring to prevent floating-point overflow.
+			u <- vals / maxAbs
+			meanU <- sum(u) / nRows
+			nZero <- nRows - length(u)
+			sumSqU <- sum((u - meanU)^2) + nZero * (meanU^2)
+			sdVal <- maxAbs * sqrt(sumSqU / nRows)
+			if (is.finite(sdVal) && sdVal > 0) {
+				scales[[k]] <- sdVal
+			} else {
+				scales[[k]] <- maxAbs
+			}
+		}
+	}
+	if (anyNA(scales) || !all(is.finite(scales)) || !all(scales > 0)) {
+		rlang::abort("Computed feature scales must be positive finite numeric values.")
+	}
+	data.frame(
+		covariateId = uniqueIds,
+		scale = scales,
+		stringsAsFactors = FALSE
+	)
+}
+
+#' Apply stored per-covariate scaling factors to sparse COO covariates
+#'
+#' @param covariates Sparse COO data frame with columns `rowId`, `covariateId`,
+#'   and `covariateValue`.
+#' @param featureScales Validated data frame with columns `covariateId` and
+#'   `scale`.
+#' @returns Scaled sparse COO data frame with finite non-zero values.
+#' @keywords internal
+#' @noRd
+applyCyclopsFeatureScales <- function(covariates, featureScales) {
+	validateCyclopsFeatureScales(featureScales = featureScales)
+	if (!is.data.frame(covariates) ||
+		!all(c("covariateId", "covariateValue") %in% names(covariates))) {
+		rlang::abort("covariates must be a data.frame containing covariateId and covariateValue.")
+	}
+	covariateValues <- covariates$covariateValue
+	validValues <- is.numeric(covariateValues) &&
+		is.null(dim(covariateValues)) &&
+		!is.object(covariateValues) &&
+		length(covariateValues) == nrow(covariates) &&
+		!anyNA(covariateValues) &&
+		all(is.finite(covariateValues))
+	if (!validValues) {
+		rlang::abort("covariates$covariateValue must contain finite numeric values.")
+	}
+	if (nrow(covariates) == 0L || nrow(featureScales) == 0L) {
+		rownames(covariates) <- NULL
+		return(covariates)
+	}
+	positions <- match(x = covariates$covariateId, table = featureScales$covariateId)
+	matched <- !is.na(positions)
+	if (any(matched)) {
+		matchedScales <- featureScales$scale[positions[matched]]
+		needsDivision <- matchedScales != 1
+		if (any(needsDivision)) {
+			targetRows <- which(matched)[needsDivision]
+			scaledValues <- covariates$covariateValue
+			scaledValues[targetRows] <- scaledValues[targetRows] / matchedScales[needsDivision]
+			if (anyNA(scaledValues) || !all(is.finite(scaledValues))) {
+				rlang::abort(
+					"Scaled covariates$covariateValue must contain finite numeric values."
+				)
+			}
+			covariates$covariateValue <- scaledValues
+			nonZero <- covariates$covariateValue != 0
+			if (any(!nonZero)) {
+				covariates <- covariates[nonZero, , drop = FALSE]
+			}
+		}
+	}
+	rownames(covariates) <- NULL
+	covariates
+}
+
 CyclopsLinearMetaModel <- R6::R6Class(
 	classname = "CyclopsLinearMetaModel",
 	private = list(
 		settings = NULL,
 		cyclopsModel = NULL,
 		featureSchema = NULL,
-		fittedFeatures = NULL
+		fittedFeatures = NULL,
+		featureScales = NULL
 	),
 	public = list(
 		initialize = function(metaModelSettings) {
@@ -202,6 +409,15 @@ CyclopsLinearMetaModel <- R6::R6Class(
 							)
 						}
 					}
+					featureScales <- computeCyclopsFeatureScales(
+						covariates = covariates,
+						populationRowCount = nrow(population),
+						normalize = settings$normalize
+					)
+					scaledCovariates <- applyCyclopsFeatureScales(
+						covariates = covariates,
+						featureScales = featureScales
+					)
 					validateOutcomeModelOutputDirectory(outputDirectory = outputDirectory)
 					outcomes <- data.frame(
 						rowId = as.numeric(population$rowId),
@@ -210,7 +426,7 @@ CyclopsLinearMetaModel <- R6::R6Class(
 					)
 					cyclopsData <- Cyclops::convertToCyclopsData(
 						outcomes = outcomes,
-						covariates = covariates,
+						covariates = scaledCovariates,
 						modelType = "ls",
 						addIntercept = TRUE,
 						checkRowIds = FALSE,
@@ -228,6 +444,7 @@ CyclopsLinearMetaModel <- R6::R6Class(
 						model = fittedModel,
 						outcomeType = "continuous",
 						featureSchema = fittedFeatures$schema,
+						featureScales = featureScales,
 						settings = settings
 					)
 					saveRDS(
@@ -237,6 +454,7 @@ CyclopsLinearMetaModel <- R6::R6Class(
 					private$cyclopsModel <- fittedModel
 					private$featureSchema <- fittedFeatures$schema
 					private$fittedFeatures <- fittedFeatures
+					private$featureScales <- featureScales
 					logOutcomeModelEvent(
 						level = "info",
 						event = "outcome_model.fit.completed",
@@ -290,7 +508,10 @@ CyclopsLinearMetaModel <- R6::R6Class(
 						,
 						drop = FALSE
 					]
-					rownames(covariates) <- NULL
+					covariates <- applyCyclopsFeatureScales(
+						covariates = covariates,
+						featureScales = private$featureScales
+					)
 					coefficients <- stats::coef(private$cyclopsModel)
 					if (length(coefficients) == 1L) {
 						validIntercept <- identical(names(coefficients), "(Intercept)") &&
@@ -350,10 +571,15 @@ CyclopsLinearMetaModel <- R6::R6Class(
 		isFitted = function() {
 			!is.null(private$cyclopsModel) &&
 				!is.null(private$featureSchema) &&
-				!is.null(private$fittedFeatures)
+				!is.null(private$fittedFeatures) &&
+				!is.null(private$featureScales)
 		},
 		getSettings = function() {
 			private$settings
+		},
+		getFeatureScales = function() {
+			validateFittedState(isFitted = self$isFitted())
+			private$featureScales
 		}
 	)
 )

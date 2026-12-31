@@ -24,7 +24,30 @@ createPlpOutcomeModelSettings <- function(modelSettings, hyperParameterSettings 
 #'   `"elasticnet"`.
 #' @param control A `cyclopsControl` object created by
 #'   [Cyclops::createControl()].
+#' @param normalize Character scalar specifying the per-covariate scaling mode
+#'   applied consistently across `fit()` and `predict()` inside
+#'   `CyclopsLinearMetaModel`. Supported values are `"max"` (default), `"stdev"`,
+#'   and `"none"`.
 #' @returns A `LinearRegressionMetaModelSettings` and `MetaModelSettings` list.
+#' @details Covariate scaling is managed inside `CyclopsLinearMetaModel` before
+#'   calling [Cyclops::convertToCyclopsData()] with `normalize = NULL`, and the
+#'   fitted per-`covariateId` training-arm scales are persisted in
+#'   `model.rds$featureScales`:
+#'
+#'   - `"max"`: Divide each covariate by its training-arm
+#'     `max(abs(covariateValue))`, preserving sparsity and leaving binary `0/1`
+#'     features at scale `1`.
+#'   - `"stdev"`: Divide each non-indicator covariate by its training-arm
+#'     population standard deviation across all `nrow(population)` rows
+#'     (including implicit zeros), keeping binary `0/1` indicators at scale `1`.
+#'   - `"none"`: Disable covariate scaling.
+#'
+#'   When `normalize` is not `"none"`, raw `cyclopsFit` coefficients returned by
+#'   `learner$getModel()` or stored in `model.rds$model` live on the scaled
+#'   covariate space; direct callers of `stats::predict()` on that raw fit must
+#'   apply `featureScales` first (or fit with `normalize = "none"`).
+#'   `XLearner$predict()` applies stored scales automatically and still clamps
+#'   finite linear extrapolations to `[-1, 1]`.
 #' @export
 createLinearRegressionMetaModelSettings <- function(
 	prior = Cyclops::createPrior(priorType = "laplace", useCrossValidation = TRUE),
@@ -33,13 +56,15 @@ createLinearRegressionMetaModelSettings <- function(
 		fold = 10L,
 		seed = 1L,
 		noiseLevel = "silent"
-	)
+	),
+	normalize = "max"
 ) {
 	settings <- structure(
 		.Data = list(
 			method = "linearRegression",
 			prior = prior,
-			control = control
+			control = control,
+			normalize = normalize
 		),
 		class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
 	)
@@ -355,8 +380,8 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 			value <= .Machine$integer.max
 	}
 	isCharacterScalar <- function(value) {
-		is.character(value) && is.null(dim(value)) && length(value) == 1L &&
-			!is.na(value)
+		is.character(value) && !is.object(value) && is.null(dim(value)) &&
+			length(value) == 1L && !is.na(value)
 	}
 	isLogicalScalar <- function(value) {
 		is.logical(value) && is.null(dim(value)) && length(value) == 1L &&
@@ -396,7 +421,7 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 	}
 
 	requiredFields <- if (isLinearRegression) {
-		c("method", "prior", "control")
+		c("method", "prior", "control", "normalize")
 	} else {
 		c(
 			"method",
@@ -478,6 +503,11 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 			if (!isWholeNumber(control[["minCVData"]], minimum = 1)) {
 				abortInvalidField(field = "control$minCVData")
 			}
+		}
+		normalize <- settings[["normalize"]]
+		if (!isCharacterScalar(normalize) ||
+			!normalize %in% c("max", "stdev", "none")) {
+			abortInvalidField(field = "normalize")
 		}
 		return(invisible(settings))
 	}

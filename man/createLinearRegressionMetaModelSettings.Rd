@@ -7,7 +7,8 @@
 createLinearRegressionMetaModelSettings(
   prior = Cyclops::createPrior(priorType = "laplace", useCrossValidation = TRUE),
   control = Cyclops::createControl(cvType = "auto", fold = 10L, seed = 1L, noiseLevel =
-    "silent")
+    "silent"),
+  normalize = "max"
 )
 }
 \arguments{
@@ -17,10 +18,37 @@ Supported prior types are \code{"none"}, \code{"laplace"}, \code{"normal"}, and
 
 \item{control}{A \code{cyclopsControl} object created by
 \code{\link[Cyclops:createControl]{Cyclops::createControl()}}.}
+
+\item{normalize}{Character scalar specifying the per-covariate scaling mode
+applied consistently across \code{fit()} and \code{predict()} inside
+\code{CyclopsLinearMetaModel}. Supported values are \code{"max"} (default), \code{"stdev"},
+and \code{"none"}.}
 }
 \value{
 A \code{LinearRegressionMetaModelSettings} and \code{MetaModelSettings} list.
 }
 \description{
 Create linear-regression meta-model settings
+}
+\details{
+Covariate scaling is managed inside \code{CyclopsLinearMetaModel} before
+calling \code{\link[Cyclops:convertToCyclopsData]{Cyclops::convertToCyclopsData()}} with \code{normalize = NULL}, and the
+fitted per-\code{covariateId} training-arm scales are persisted in
+\code{model.rds$featureScales}:
+\itemize{
+\item \code{"max"}: Divide each covariate by its training-arm
+\code{max(abs(covariateValue))}, preserving sparsity and leaving binary \code{0/1}
+features at scale \code{1}.
+\item \code{"stdev"}: Divide each non-indicator covariate by its training-arm
+population standard deviation across all \code{nrow(population)} rows
+(including implicit zeros), keeping binary \code{0/1} indicators at scale \code{1}.
+\item \code{"none"}: Disable covariate scaling.
+}
+
+When \code{normalize} is not \code{"none"}, raw \code{cyclopsFit} coefficients returned by
+\code{learner$getModel()} or stored in \code{model.rds$model} live on the scaled
+covariate space; direct callers of \code{stats::predict()} on that raw fit must
+apply \code{featureScales} first (or fit with \code{normalize = "none"}).
+\code{XLearner$predict()} applies stored scales automatically and still clamps
+finite linear extrapolations to \verb{[-1, 1]}.
 }

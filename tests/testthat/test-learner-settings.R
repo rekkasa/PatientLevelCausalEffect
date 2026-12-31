@@ -207,7 +207,8 @@ testthat::test_that(
 						fold = 10L,
 						seed = 1L,
 						noiseLevel = "silent"
-					)
+					),
+					normalize = "max"
 				),
 				class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
 			)
@@ -232,20 +233,43 @@ testthat::test_that(
 			)
 		)
 		for (prior in customPriors) {
-			customSettings <- createLinearRegressionMetaModelSettings(
-				prior = prior,
-				control = customControl
-			)
-			testthat::expect_identical(
-				object = customSettings,
-				expected = structure(
-					.Data = list(
-						method = "linearRegression",
-						prior = prior,
-						control = customControl
-					),
-					class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
+			for (normalize in c("max", "stdev", "none")) {
+				customSettings <- createLinearRegressionMetaModelSettings(
+					prior = prior,
+					control = customControl,
+					normalize = normalize
 				)
+				testthat::expect_identical(
+					object = customSettings,
+					expected = structure(
+						.Data = list(
+							method = "linearRegression",
+							prior = prior,
+							control = customControl,
+							normalize = normalize
+						),
+						class = c("LinearRegressionMetaModelSettings", "MetaModelSettings")
+					)
+				)
+			}
+		}
+
+		for (normalize in list(
+			NULL,
+			NA_character_,
+			"",
+			"m",
+			"median",
+			"q95",
+			c("max", "none"),
+			1,
+			TRUE,
+			matrix("max", nrow = 1L, ncol = 1L),
+			structure(.Data = "max", class = "custom")
+		)) {
+			testthat::expect_error(
+				object = createLinearRegressionMetaModelSettings(normalize = normalize),
+				regexp = "metaModelSettings\\$normalize is invalid"
 			)
 		}
 
@@ -324,7 +348,7 @@ testthat::test_that(
 	desc = "meta-model validation rejects malformed mutable settings",
 	code = {
 		settings <- createLinearRegressionMetaModelSettings()
-		reordered <- settings[c("control", "method", "prior")]
+		reordered <- settings[c("control", "normalize", "method", "prior")]
 		class(reordered) <- class(settings)
 		testthat::expect_silent(
 			PatientLevelCausalEffect:::validateMetaModelSettings(settings = reordered)
@@ -334,6 +358,10 @@ testthat::test_that(
 		missingPrior$prior <- NULL
 		missingControl <- settings
 		missingControl$control <- NULL
+		missingNormalize <- settings
+		missingNormalize$normalize <- NULL
+		invalidNormalize <- settings
+		invalidNormalize$normalize <- "median"
 		unknownField <- settings
 		unknownField$unknown <- TRUE
 		duplicateField <- c(settings, settings["method"])
@@ -352,6 +380,8 @@ testthat::test_that(
 		for (invalid in list(
 			missingPrior,
 			missingControl,
+			missingNormalize,
+			invalidNormalize,
 			unknownField,
 			duplicateField,
 			invalidMethod,

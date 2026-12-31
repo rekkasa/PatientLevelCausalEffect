@@ -1071,13 +1071,48 @@ testthat::test_that(
 		invalidValues <- list(
 			list(
 				component = "comparatorMeta",
-				values = c(1.1, 0.2),
-				regexp = "meta-model"
+				values = c(NA_real_, 0.2),
+				regexp = "finite numeric"
+			),
+			list(
+				component = "comparatorMeta",
+				values = c(NaN, 0.2),
+				regexp = "finite numeric"
+			),
+			list(
+				component = "comparatorMeta",
+				values = c(Inf, 0.2),
+				regexp = "finite numeric"
+			),
+			list(
+				component = "comparatorMeta",
+				values = c(-Inf, 0.2),
+				regexp = "finite numeric"
 			),
 			list(
 				component = "targetMeta",
 				values = c(NA_real_, 0.2),
 				regexp = "finite numeric"
+			),
+			list(
+				component = "targetMeta",
+				values = c(NaN, 0.2),
+				regexp = "finite numeric"
+			),
+			list(
+				component = "targetMeta",
+				values = c(Inf, 0.2),
+				regexp = "finite numeric"
+			),
+			list(
+				component = "targetMeta",
+				values = c(-Inf, 0.2),
+				regexp = "finite numeric"
+			),
+			list(
+				component = "weights",
+				values = c(-0.1, 0.2),
+				regexp = "probabilities"
 			),
 			list(
 				component = "weights",
@@ -1150,5 +1185,686 @@ testthat::test_that(
 			object = learner$predict(data = plceData, population = population),
 			regexp = "simulated weights prediction failure"
 		)
+	}
+)
+
+testthat::test_that(
+	desc = "clampToRiskDifferenceBounds clamps finite values and rejects non-finite inputs",
+	code = {
+		clamp <- PatientLevelCausalEffect:::clampToRiskDifferenceBounds
+		testthat::expect_identical(
+			object = clamp(values = numeric(0)),
+			expected = numeric(0)
+		)
+		testthat::expect_identical(
+			object = clamp(values = c(-1, 0, 1)),
+			expected = c(-1, 0, 1)
+		)
+		testthat::expect_identical(
+			object = clamp(values = c(-2.5, -1, -0.25, 0, 1, 1.8)),
+			expected = c(-1, -1, -0.25, 0, 1, 1)
+		)
+		testthat::expect_equal(
+			object = clamp(values = c(-2L, 0L, 2L)),
+			expected = c(-1, 0, 1)
+		)
+		invalidInputs <- list(
+			NA_real_,
+			NaN,
+			Inf,
+			-Inf,
+			bit64::as.integer64(1),
+			matrix(data = 0, nrow = 1L, ncol = 1L),
+			"0.5"
+		)
+		for (invalidInput in invalidInputs) {
+			testthat::expect_error(
+				object = clamp(values = invalidInput),
+				regexp = "values must contain finite numeric values\\."
+			)
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "XLearner clamps finite out-of-range meta-model predictions with warning and log event",
+	code = {
+		plceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(plceData))
+		learner <- createPlceLearner(plceSettings = makeXLearnerTestSettings())
+		state <- makeXLearnerTestState()
+		mockXLearnerDependencies(state = state)
+		outputDirectory <- tempfile(pattern = "x-learner-clamp-")
+		withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+		learner$fit(data = plceData, outputDirectory = outputDirectory)
+
+		captureWarnings <- function(expr) {
+			warnings <- character(0)
+			value <- withCallingHandlers(
+				expr = expr,
+				warning = function(w) {
+					warnings <<- c(warnings, conditionMessage(w))
+					invokeRestart("muffleWarning")
+				}
+			)
+			list(value = value, warnings = warnings)
+		}
+
+		population3 <- data.frame(rowId = c(5, 1, 6), stringsAsFactors = FALSE)
+		state$events <- list()
+		state$predictionValues <- list(
+			comparatorMeta = c(1.2, -1.5, 0.3),
+			targetMeta = c(0.1, -0.2, 0.4),
+			weights = c(0.75, 0.5, 0.25)
+		)
+		comparatorCapture <- captureWarnings(
+			expr = learner$predict(
+				data = plceData,
+				population = population3
+			)
+		)
+		comparatorResult <- comparatorCapture$value
+		testthat::expect_length(object = comparatorCapture$warnings, n = 1L)
+		testthat::expect_match(
+			object = comparatorCapture$warnings[[1L]],
+			regexp = stringr::str_c(
+				"Clipped X-learner meta-model predictions to \\[-1, 1\\] ",
+				"\\(tau_0: 2, tau_1: 0\\)\\."
+			)
+		)
+		testthat::expect_equal(
+			object = comparatorResult$tau_0,
+			expected = c(1, -1, 0.3)
+		)
+		testthat::expect_equal(
+			object = comparatorResult$tau_1,
+			expected = c(0.1, -0.2, 0.4)
+		)
+		testthat::expect_equal(
+			object = comparatorResult$plce,
+			expected = c(0.775, -0.6, 0.375)
+		)
+		testthat::expect_identical(
+			object = vapply(
+				X = state$events,
+				FUN = `[[`,
+				FUN.VALUE = character(1L),
+				"event"
+			),
+			expected = c(
+				"x_learner.predict.started",
+				"x_learner.predict.meta_clipped",
+				"x_learner.predict.completed"
+			)
+		)
+		testthat::expect_identical(
+			object = state$events[[2L]],
+			expected = list(
+				level = "warn",
+				event = "x_learner.predict.meta_clipped",
+				fields = list(
+					learner_type = "X",
+					clipped_tau0_count = 2L,
+					clipped_tau1_count = 0L
+				)
+			)
+		)
+
+		population2 <- data.frame(rowId = c(5, 1), stringsAsFactors = FALSE)
+		state$events <- list()
+		state$predictionValues <- list(
+			comparatorMeta = c(0.2, -0.3),
+			targetMeta = c(-1.4, 0.5),
+			weights = c(0.25, 0.75)
+		)
+		targetCapture <- captureWarnings(
+			expr = learner$predict(
+				data = plceData,
+				population = population2
+			)
+		)
+		targetResult <- targetCapture$value
+		testthat::expect_length(object = targetCapture$warnings, n = 1L)
+		testthat::expect_match(
+			object = targetCapture$warnings[[1L]],
+			regexp = stringr::str_c(
+				"Clipped X-learner meta-model predictions to \\[-1, 1\\] ",
+				"\\(tau_0: 0, tau_1: 1\\)\\."
+			)
+		)
+		testthat::expect_equal(
+			object = targetResult$tau_0,
+			expected = c(0.2, -0.3)
+		)
+		testthat::expect_equal(
+			object = targetResult$tau_1,
+			expected = c(-1, 0.5)
+		)
+		testthat::expect_equal(
+			object = targetResult$plce,
+			expected = c(-0.7, -0.1)
+		)
+		testthat::expect_identical(
+			object = vapply(
+				X = state$events,
+				FUN = `[[`,
+				FUN.VALUE = character(1L),
+				"event"
+			),
+			expected = c(
+				"x_learner.predict.started",
+				"x_learner.predict.meta_clipped",
+				"x_learner.predict.completed"
+			)
+		)
+		testthat::expect_identical(
+			object = state$events[[2L]],
+			expected = list(
+				level = "warn",
+				event = "x_learner.predict.meta_clipped",
+				fields = list(
+					learner_type = "X",
+					clipped_tau0_count = 0L,
+					clipped_tau1_count = 1L
+				)
+			)
+		)
+
+		state$events <- list()
+		state$predictionValues <- list(
+			comparatorMeta = c(1.5, 0.2),
+			targetMeta = c(-1.2, 2.0),
+			weights = c(0.4, 0.6)
+		)
+		bothCapture <- captureWarnings(
+			expr = learner$predict(
+				data = plceData,
+				population = population2
+			)
+		)
+		bothResult <- bothCapture$value
+		testthat::expect_length(object = bothCapture$warnings, n = 1L)
+		testthat::expect_match(
+			object = bothCapture$warnings[[1L]],
+			regexp = stringr::str_c(
+				"Clipped X-learner meta-model predictions to \\[-1, 1\\] ",
+				"\\(tau_0: 1, tau_1: 2\\)\\."
+			)
+		)
+		testthat::expect_equal(
+			object = bothResult$tau_0,
+			expected = c(1, 0.2)
+		)
+		testthat::expect_equal(
+			object = bothResult$tau_1,
+			expected = c(-1, 1)
+		)
+		testthat::expect_equal(
+			object = bothResult$plce,
+			expected = c(-0.2, 0.52)
+		)
+		testthat::expect_identical(
+			object = vapply(
+				X = state$events,
+				FUN = `[[`,
+				FUN.VALUE = character(1L),
+				"event"
+			),
+			expected = c(
+				"x_learner.predict.started",
+				"x_learner.predict.meta_clipped",
+				"x_learner.predict.completed"
+			)
+		)
+		testthat::expect_identical(
+			object = state$events[[2L]],
+			expected = list(
+				level = "warn",
+				event = "x_learner.predict.meta_clipped",
+				fields = list(
+					learner_type = "X",
+					clipped_tau0_count = 1L,
+					clipped_tau1_count = 2L
+				)
+			)
+		)
+
+		state$events <- list()
+		state$predictionValues <- list(
+			comparatorMeta = c(-1, 1),
+			targetMeta = c(1, -1),
+			weights = c(0, 1)
+		)
+		testthat::expect_no_warning(
+			object = boundaryResult <- learner$predict(
+				data = plceData,
+				population = population2
+			)
+		)
+		testthat::expect_equal(
+			object = boundaryResult$tau_0,
+			expected = c(-1, 1)
+		)
+		testthat::expect_equal(
+			object = boundaryResult$tau_1,
+			expected = c(1, -1)
+		)
+		testthat::expect_equal(
+			object = boundaryResult$plce,
+			expected = c(1, 1)
+		)
+		testthat::expect_false(
+			object = "x_learner.predict.meta_clipped" %in% vapply(
+				X = state$events,
+				FUN = `[[`,
+				FUN.VALUE = character(1L),
+				"event"
+			)
+		)
+
+		state$logFails <- TRUE
+		state$predictionValues <- list(
+			comparatorMeta = c(1.5, 0.2),
+			targetMeta = c(0.1, -0.2),
+			weights = c(0.5, 0.5)
+		)
+		resilientCapture <- captureWarnings(
+			expr = learner$predict(
+				data = plceData,
+				population = population2
+			)
+		)
+		resilientResult <- resilientCapture$value
+		testthat::expect_length(object = resilientCapture$warnings, n = 1L)
+		testthat::expect_match(
+			object = resilientCapture$warnings[[1L]],
+			regexp = stringr::str_c(
+				"Clipped X-learner meta-model predictions to \\[-1, 1\\] ",
+				"\\(tau_0: 1, tau_1: 0\\)\\."
+			)
+		)
+		testthat::expect_equal(
+			object = resilientResult$tau_0,
+			expected = c(1, 0.2)
+		)
+		testthat::expect_equal(
+			object = resilientResult$tau_1,
+			expected = c(0.1, -0.2)
+		)
+		testthat::expect_equal(
+			object = resilientResult$plce,
+			expected = c(0.55, 0.0)
+		)
+	}
+)
+
+testthat::test_that(
+	desc = stringr::str_c(
+		"XLearner clamps real Cyclops linear meta-model extrapolation ",
+		"and emits allowlisted warn log"
+	),
+	code = {
+		trainingData <- makeXLearnerIntegrationData(rowsPerArm = 100L)
+		withr::defer(expr = Andromeda::close(trainingData))
+		predictionData <- makeXLearnerIntegrationData(rowsPerArm = 100L)
+		withr::defer(expr = Andromeda::close(predictionData))
+
+		predictionCovariates <- PatientLevelCausalEffect:::collectTable(
+			predictionData$covariates
+		)
+		predictionPopulationAll <- PatientLevelCausalEffect:::collectTable(
+			predictionData@population
+		)
+		extremeRowIds <- predictionPopulationAll$rowId[1:2]
+		cov101Row1 <- predictionCovariates$rowId == extremeRowIds[[1L]] &
+			predictionCovariates$covariateId == 101L
+		cov101Row2 <- predictionCovariates$rowId == extremeRowIds[[2L]] &
+			predictionCovariates$covariateId == 101L
+		predictionCovariates$covariateValue[cov101Row1] <- 1000
+		predictionCovariates$covariateValue[cov101Row2] <- -1000
+		predictionData[["covariates"]] <- predictionCovariates
+
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(
+			predictionData@population
+		)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(
+			predictionData$covariates
+		)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(
+			predictionData@outcomes
+		)
+
+		outcomeModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = PatientLevelPrediction::setLassoLogisticRegression(seed = 1L)
+		)
+		metaModelSettings <- createLinearRegressionMetaModelSettings(
+			prior = Cyclops::createPrior(
+				priorType = "normal",
+				variance = 100,
+				useCrossValidation = FALSE
+			)
+		)
+		settings <- createXLearnerSettings(
+			outcomeId = 30L,
+			targetOutcomeModelSettings = outcomeModelSettings,
+			comparatorOutcomeModelSettings = outcomeModelSettings,
+			weightsModelSettings = outcomeModelSettings,
+			targetMetaModelSettings = metaModelSettings,
+			comparatorMetaModelSettings = metaModelSettings
+		)
+		learner <- createPlceLearner(plceSettings = settings)
+		outputDirectory <- tempfile(pattern = "x-learner-real-clamp-")
+		withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+		suppressWarnings(learner$fit(data = trainingData, outputDirectory = outputDirectory))
+
+		population <- data.frame(rowId = extremeRowIds, stringsAsFactors = FALSE)
+		privateState <- learner$.__enclos_env__$private
+		rawTau0 <- privateState$comparatorMetaModel$predict(
+			data = predictionData,
+			population = population
+		)
+		rawTau1 <- privateState$targetMetaModel$predict(
+			data = predictionData,
+			population = population
+		)
+		expectedTau0Clipped <- sum(rawTau0 < -1 | rawTau0 > 1)
+		expectedTau1Clipped <- sum(rawTau1 < -1 | rawTau1 > 1)
+		testthat::expect_gt(
+			object = expectedTau0Clipped + expectedTau1Clipped,
+			expected = 0L
+		)
+
+		loggedWarnings <- character(0)
+		testthat::local_mocked_bindings(
+			logWarn = function(...) {
+				loggedWarnings <<- c(loggedWarnings, stringr::str_c(..., collapse = ""))
+			},
+			.package = "ParallelLogger"
+		)
+		testthat::expect_warning(
+			object = result <- learner$predict(
+				data = predictionData,
+				population = population
+			),
+			regexp = stringr::str_c(
+				"Clipped X-learner meta-model predictions to \\[-1, 1\\] ",
+				"\\(tau_0: ",
+				expectedTau0Clipped,
+				", tau_1: ",
+				expectedTau1Clipped,
+				"\\)\\."
+			)
+		)
+		expectedLogMessage <- stringr::str_c(
+			"PatientLevelCausalEffect event=x_learner.predict.meta_clipped ",
+			"clipped_tau0_count=",
+			expectedTau0Clipped,
+			" clipped_tau1_count=",
+			expectedTau1Clipped,
+			" learner_type=X"
+		)
+		testthat::expect_true(
+			object = any(grepl(
+				pattern = expectedLogMessage,
+				x = loggedWarnings,
+				fixed = TRUE
+			))
+		)
+		testthat::expect_true(object = all(is.finite(result$tau_0)))
+		testthat::expect_true(object = all(is.finite(result$tau_1)))
+		testthat::expect_true(object = all(is.finite(result$plce)))
+		testthat::expect_true(object = all(result$tau_0 >= -1 & result$tau_0 <= 1))
+		testthat::expect_true(object = all(result$tau_1 >= -1 & result$tau_1 <= 1))
+		testthat::expect_true(object = all(result$plce >= -1 & result$plce <= 1))
+		testthat::expect_equal(
+			object = result$tau_0,
+			expected = pmin(pmax(rawTau0, -1), 1)
+		)
+		testthat::expect_equal(
+			object = result$tau_1,
+			expected = pmin(pmax(rawTau1, -1), 1)
+		)
+		testthat::expect_equal(
+			object = result$plce,
+			expected = pmin(
+				pmax(
+					result$weight * result$tau_0 + (1 - result$weight) * result$tau_1,
+					-1
+				),
+				1
+			)
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(predictionData@population),
+			expected = originalPopulation
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(predictionData$covariates),
+			expected = originalCovariates
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(predictionData@outcomes),
+			expected = originalOutcomes
+		)
+	}
+)
+
+testthat::test_that(
+	desc = stringr::str_c(
+		"XLearner normalizes mixed-scale meta-model covariates ",
+		"and persists arm featureScales"
+	),
+	code = {
+		plceData <- makeXLearnerIntegrationData(rowsPerArm = 100L)
+		withr::defer(expr = Andromeda::close(plceData))
+
+		populationAll <- PatientLevelCausalEffect:::collectTable(plceData@population)
+		covariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
+		covariateRef <- PatientLevelCausalEffect:::collectTable(plceData$covariateRef)
+		analysisRef <- PatientLevelCausalEffect:::collectTable(plceData$analysisRef)
+
+		isCov101 <- covariates$covariateId == 101L
+		raw101 <- covariates$covariateValue[isCov101]
+		covariates$covariateValue[isCov101] <- 80 + 140 *
+			(raw101 - min(raw101)) / (max(raw101) - min(raw101))
+
+		binaryFlag <- withr::with_seed(
+			seed = 999L,
+			code = stats::rbinom(n = nrow(populationAll), size = 1L, prob = 0.3)
+		)
+		binaryRowIds <- populationAll$rowId[binaryFlag == 1L]
+		binaryCovariates <- data.frame(
+			rowId = binaryRowIds,
+			covariateId = rep.int(x = 103L, times = length(binaryRowIds)),
+			covariateValue = rep.int(x = 1, times = length(binaryRowIds)),
+			stringsAsFactors = FALSE
+		)
+		plceData[["covariates"]] <- rbind(covariates, binaryCovariates)
+		plceData[["covariateRef"]] <- rbind(
+			covariateRef,
+			data.frame(
+				covariateId = 103L,
+				covariateName = "Binary Feature 103",
+				analysisId = 2L,
+				conceptId = 0,
+				stringsAsFactors = FALSE
+			)
+		)
+		plceData[["analysisRef"]] <- rbind(
+			analysisRef,
+			data.frame(
+				analysisId = 2L,
+				analysisName = "Baseline Binary",
+				domainId = "Condition",
+				startDay = -30L,
+				endDay = -1L,
+				isBinary = "Y",
+				missingMeansZero = "Y",
+				stringsAsFactors = FALSE
+			)
+		)
+
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(plceData$covariates)
+		originalReference <- PatientLevelCausalEffect:::collectTable(plceData$covariateRef)
+		originalAnalysisRef <- PatientLevelCausalEffect:::collectTable(plceData$analysisRef)
+		originalOutcomes <- PatientLevelCausalEffect:::collectTable(plceData@outcomes)
+
+		targetRowIds <- originalPopulation$rowId[originalPopulation$treatment == 1L]
+		comparatorRowIds <- originalPopulation$rowId[originalPopulation$treatment == 0L]
+		target101 <- originalCovariates$covariateValue[
+			originalCovariates$covariateId == 101L &
+				originalCovariates$rowId %in% targetRowIds
+		]
+		comparator101 <- originalCovariates$covariateValue[
+			originalCovariates$covariateId == 101L &
+				originalCovariates$rowId %in% comparatorRowIds
+		]
+		outcomeModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = PatientLevelPrediction::setLassoLogisticRegression(seed = 1L)
+		)
+		predictionPopulation <- data.frame(
+			rowId = originalPopulation$rowId,
+			stringsAsFactors = FALSE
+		)
+
+		for (normalizeMode in c("max", "stdev")) {
+			metaModelSettings <- createLinearRegressionMetaModelSettings(
+				prior = Cyclops::createPrior(
+					priorType = "laplace",
+					variance = 1,
+					useCrossValidation = FALSE
+				),
+				normalize = normalizeMode
+			)
+			settings <- createXLearnerSettings(
+				outcomeId = 30L,
+				targetOutcomeModelSettings = outcomeModelSettings,
+				comparatorOutcomeModelSettings = outcomeModelSettings,
+				weightsModelSettings = outcomeModelSettings,
+				targetMetaModelSettings = metaModelSettings,
+				comparatorMetaModelSettings = metaModelSettings
+			)
+			learner <- createPlceLearner(plceSettings = settings)
+			outputDirectory <- tempfile(
+				pattern = stringr::str_c("x-learner-norm-", normalizeMode, "-")
+			)
+			withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+
+			suppressWarnings(
+				learner$fit(data = plceData, outputDirectory = outputDirectory)
+			)
+
+			targetArtifactPath <- file.path(outputDirectory, "target-meta", "model.rds")
+			comparatorArtifactPath <- file.path(
+				outputDirectory,
+				"comparator-meta",
+				"model.rds"
+			)
+			testthat::expect_true(object = file.exists(targetArtifactPath))
+			testthat::expect_true(object = file.exists(comparatorArtifactPath))
+
+			targetArtifact <- readRDS(file = targetArtifactPath)
+			comparatorArtifact <- readRDS(file = comparatorArtifactPath)
+			testthat::expect_identical(
+				object = targetArtifact$settings$normalize,
+				expected = normalizeMode
+			)
+			testthat::expect_identical(
+				object = comparatorArtifact$settings$normalize,
+				expected = normalizeMode
+			)
+
+			expectedTargetScale101 <- if (identical(x = normalizeMode, y = "max")) {
+				max(abs(target101))
+			} else {
+				sqrt(mean((target101 - mean(target101))^2))
+			}
+			expectedComparatorScale101 <- if (identical(x = normalizeMode, y = "max")) {
+				max(abs(comparator101))
+			} else {
+				sqrt(mean((comparator101 - mean(comparator101))^2))
+			}
+
+			armScales <- list(
+				target = list(
+					scales = targetArtifact$featureScales,
+					expectedScale101 = expectedTargetScale101
+				),
+				comparator = list(
+					scales = comparatorArtifact$featureScales,
+					expectedScale101 = expectedComparatorScale101
+				)
+			)
+			for (armEntry in armScales) {
+				scales <- armEntry$scales
+				testthat::expect_s3_class(object = scales, class = "data.frame")
+				testthat::expect_identical(
+					object = names(scales),
+					expected = c("covariateId", "scale")
+				)
+				testthat::expect_true(
+					object = all(c(101, 102, 103) %in% scales$covariateId)
+				)
+				scale101 <- scales$scale[scales$covariateId == 101]
+				scale103 <- scales$scale[scales$covariateId == 103]
+				testthat::expect_gt(object = scale101, expected = 1)
+				testthat::expect_equal(
+					object = scale101,
+					expected = armEntry$expectedScale101,
+					tolerance = 1e-10
+				)
+				testthat::expect_equal(object = scale103, expected = 1)
+			}
+
+			predictions <- learner$predict(
+				data = plceData,
+				population = predictionPopulation
+			)
+			testthat::expect_identical(
+				object = names(predictions),
+				expected = c("rowId", "tau_0", "tau_1", "weight", "plce")
+			)
+			testthat::expect_identical(
+				object = predictions$rowId,
+				expected = predictionPopulation$rowId
+			)
+			testthat::expect_true(object = all(is.finite(predictions$tau_0)))
+			testthat::expect_true(object = all(is.finite(predictions$tau_1)))
+			testthat::expect_true(object = all(is.finite(predictions$plce)))
+			testthat::expect_true(
+				object = all(predictions$tau_0 >= -1 & predictions$tau_0 <= 1)
+			)
+			testthat::expect_true(
+				object = all(predictions$tau_1 >= -1 & predictions$tau_1 <= 1)
+			)
+			testthat::expect_true(
+				object = all(predictions$plce >= -1 & predictions$plce <= 1)
+			)
+			testthat::expect_true(
+				object = all(predictions$weight >= 0 & predictions$weight <= 1)
+			)
+
+			testthat::expect_identical(
+				object = PatientLevelCausalEffect:::collectTable(plceData@population),
+				expected = originalPopulation
+			)
+			testthat::expect_identical(
+				object = PatientLevelCausalEffect:::collectTable(plceData$covariates),
+				expected = originalCovariates
+			)
+			testthat::expect_identical(
+				object = PatientLevelCausalEffect:::collectTable(plceData$covariateRef),
+				expected = originalReference
+			)
+			testthat::expect_identical(
+				object = PatientLevelCausalEffect:::collectTable(plceData$analysisRef),
+				expected = originalAnalysisRef
+			)
+			testthat::expect_identical(
+				object = PatientLevelCausalEffect:::collectTable(plceData@outcomes),
+				expected = originalOutcomes
+			)
+		}
 	}
 )

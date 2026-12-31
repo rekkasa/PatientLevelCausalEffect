@@ -269,6 +269,8 @@ validateOperationalFields <- function(fields) {
 		row_count = isCountScalar,
 		feature_count = isCountScalar,
 		outcome_count = isCountScalar,
+		clipped_tau0_count = isCountScalar,
+		clipped_tau1_count = isCountScalar,
 		elapsed_seconds = isElapsedScalar
 	)
 	valid <- is.list(fields) &&

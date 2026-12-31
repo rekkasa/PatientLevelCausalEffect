@@ -304,3 +304,71 @@ testthat::test_that(
 		)
 	}
 )
+
+testthat::test_that(
+	desc = "event logging dispatches warn events and validates clipped meta counts",
+	code = {
+		messages <- character()
+		testthat::local_mocked_bindings(
+			logWarn = function(message) {
+				messages <<- c(messages, message)
+			},
+			.package = "ParallelLogger"
+		)
+		testthat::expect_invisible(
+			PatientLevelCausalEffect:::logPlceEvent(
+				level = "warn",
+				event = "x_learner.predict.meta_clipped",
+				fields = list(
+					learner_type = "X",
+					clipped_tau0_count = 3L,
+					clipped_tau1_count = 0L
+				)
+			)
+		)
+		testthat::expect_identical(
+			object = messages,
+			expected = stringr::str_c(
+				"PatientLevelCausalEffect event=x_learner.predict.meta_clipped ",
+				"clipped_tau0_count=3 clipped_tau1_count=0 learner_type=X"
+			)
+		)
+		messages <- character()
+		invalidCounts <- list(
+			NA_real_,
+			NaN,
+			-1,
+			1.5,
+			Inf,
+			c(0, 1),
+			"1",
+			bit64::as.integer64(1)
+		)
+		purrr::walk(
+			.x = c("clipped_tau0_count", "clipped_tau1_count"),
+			.f = function(fieldName) {
+				purrr::walk(
+					.x = invalidCounts,
+					.f = function(invalidCount) {
+						fields <- stats::setNames(
+							object = list(invalidCount),
+							nm = fieldName
+						)
+						testthat::expect_error(
+							object = PatientLevelCausalEffect:::logPlceEvent(
+								level = "warn",
+								event = "x_learner.predict.meta_clipped",
+								fields = fields
+							),
+							regexp = "event and fields must be valid operational metadata\\."
+						)
+					}
+				)
+			}
+		)
+		testthat::expect_identical(
+			object = messages,
+			expected = character()
+		)
+	}
+)

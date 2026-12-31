@@ -148,7 +148,7 @@ cyclopsTestDirectory <- function(envir = parent.frame()) {
 	path
 }
 
-directCyclopsPredict <- function(fittedModel, data, population) {
+directCyclopsPredict <- function(fittedModel, data, population, featureScales = NULL) {
 	schema <- PatientLevelCausalEffect:::captureOutcomeFeatures(
 		covariateRef = data$covariateRef,
 		analysisRef = data$analysisRef
@@ -158,6 +158,12 @@ directCyclopsPredict <- function(fittedModel, data, population) {
 		population = population,
 		featureSchema = schema
 	)
+	if (!is.null(featureScales)) {
+		covariates <- PatientLevelCausalEffect:::applyCyclopsFeatureScales(
+			covariates = covariates,
+			featureScales = featureScales
+		)
+	}
 	newOutcomes <- data.frame(
 		rowId = as.numeric(population$rowId),
 		stringsAsFactors = FALSE
@@ -194,6 +200,10 @@ testthat::test_that(
 		testthat::expect_identical(object = model$getSettings(), expected = settings)
 		testthat::expect_error(
 			object = model$predict(data = fixture$data, population = fixture$population),
+			regexp = "Call fit"
+		)
+		testthat::expect_error(
+			object = model$getFeatureScales(),
 			regexp = "Call fit"
 		)
 
@@ -284,13 +294,23 @@ testthat::test_that(
 			artifact <- readRDS(file = modelPath)
 			testthat::expect_identical(
 				object = names(artifact),
-				expected = c("model", "outcomeType", "featureSchema", "settings")
+				expected = c(
+					"model",
+					"outcomeType",
+					"featureSchema",
+					"featureScales",
+					"settings"
+				)
 			)
 			testthat::expect_identical(object = artifact$outcomeType, expected = "continuous")
 			testthat::expect_s3_class(object = artifact$model, class = "cyclopsFit")
 			testthat::expect_s3_class(
 				object = artifact$featureSchema,
 				class = "PlceFeatureSchema"
+			)
+			testthat::expect_identical(
+				object = artifact$featureScales,
+				expected = model$getFeatureScales()
 			)
 			testthat::expect_identical(object = artifact$settings, expected = settings)
 
@@ -301,17 +321,67 @@ testthat::test_that(
 			expectedDirect <- directCyclopsPredict(
 				fittedModel = fitted,
 				data = fixture$data,
-				population = fixture$population
+				population = fixture$population,
+				featureScales = artifact$featureScales
 			)
 			expectedReloaded <- directCyclopsPredict(
 				fittedModel = artifact$model,
 				data = fixture$data,
-				population = fixture$population
+				population = fixture$population,
+				featureScales = artifact$featureScales
+			)
+			expectedInSample <- PatientLevelCausalEffect:::alignCyclopsPredictions(
+				predictions = stats::predict(object = fitted),
+				requestedRowIds = fixture$population$rowId
 			)
 			testthat::expect_equal(object = predictions, expected = expectedDirect)
 			testthat::expect_equal(object = predictions, expected = expectedReloaded)
+			testthat::expect_equal(
+				object = predictions,
+				expected = expectedInSample,
+				tolerance = 1e-10
+			)
 			testthat::expect_identical(object = names(predictions), expected = NULL)
 		}
+
+		noneNormalizeSettings <- PatientLevelCausalEffect::createLinearRegressionMetaModelSettings(
+			prior = priors$laplace,
+			control = control,
+			normalize = "none"
+		)
+		noneNormalizeModel <- PatientLevelCausalEffect:::createLinearMetaModel(
+			metaModelSettings = noneNormalizeSettings
+		)
+		noneNormalizeDir <- cyclopsTestDirectory()
+		noneNormalizeModel$fit(
+			data = fixture$data,
+			population = fixture$population,
+			outputDirectory = noneNormalizeDir,
+			response = fixture$response
+		)
+		noneArtifact <- readRDS(file = file.path(noneNormalizeDir, "model.rds"))
+		emptyScales <- data.frame(
+			covariateId = numeric(),
+			scale = numeric(),
+			stringsAsFactors = FALSE
+		)
+		testthat::expect_identical(object = noneArtifact$featureScales, expected = emptyScales)
+		testthat::expect_identical(
+			object = noneNormalizeModel$getFeatureScales(),
+			expected = emptyScales
+		)
+		testthat::expect_identical(
+			object = noneNormalizeModel$predict(
+				data = fixture$data,
+				population = fixture$population
+			),
+			expected = directCyclopsPredict(
+				fittedModel = noneArtifact$model,
+				data = fixture$data,
+				population = fixture$population,
+				featureScales = NULL
+			)
+		)
 
 		testthat::expect_identical(
 			object = snapshotPlceData(fixture$data),
@@ -394,7 +464,8 @@ testthat::test_that(
 			expected = directCyclopsPredict(
 				fittedModel = oneFit,
 				data = oneFixture$data,
-				population = oneFixture$population
+				population = oneFixture$population,
+				featureScales = oneModel$getFeatureScales()
 			)
 		)
 
@@ -408,6 +479,15 @@ testthat::test_that(
 			response = zeroFixture$response
 		)
 		testthat::expect_identical(object = zeroFit$return_flag, expected = "SUCCESS")
+		testthat::expect_true(object = zeroModel$isFitted())
+		testthat::expect_identical(
+			object = zeroModel$getFeatureScales(),
+			expected = data.frame(
+				covariateId = numeric(),
+				scale = numeric(),
+				stringsAsFactors = FALSE
+			)
+		)
 		testthat::expect_length(object = stats::coef(zeroFit), n = 1L)
 		zeroPredictions <- testthat::expect_no_warning(
 			object = zeroModel$predict(
@@ -617,6 +697,53 @@ testthat::test_that(
 			),
 			regexp = "missingMeansZero"
 		)
+
+		allZeroTrainData <- PatientLevelCausalEffect:::copyPlceData(fixture$data)
+		withr::defer(expr = Andromeda::close(allZeroTrainData))
+		allZeroRef <- PatientLevelCausalEffect:::collectTable(allZeroTrainData$covariateRef)
+		allZeroTrainData$covariateRef <- rbind(
+			allZeroRef,
+			data.frame(
+				covariateId = 103,
+				covariateName = "All zero at fit",
+				analysisId = 1L,
+				conceptId = 30,
+				stringsAsFactors = FALSE
+			)
+		)
+		allZeroModel <- PatientLevelCausalEffect:::createLinearMetaModel(settings)
+		allZeroModel$fit(
+			data = allZeroTrainData,
+			population = fixture$population,
+			outputDirectory = cyclopsTestDirectory(),
+			response = fixture$response
+		)
+		allZeroScales <- allZeroModel$getFeatureScales()
+		testthat::expect_true(object = all(c(101, 102) %in% allZeroScales$covariateId))
+		testthat::expect_false(object = 103 %in% allZeroScales$covariateId)
+		allZeroBaseline <- allZeroModel$predict(
+			data = allZeroTrainData,
+			population = fixture$population
+		)
+		nonZeroPredData <- PatientLevelCausalEffect:::copyPlceData(allZeroTrainData)
+		withr::defer(expr = Andromeda::close(nonZeroPredData))
+		nonZeroPredCov <- PatientLevelCausalEffect:::collectTable(nonZeroPredData$covariates)
+		nonZeroPredData$covariates <- rbind(
+			nonZeroPredCov,
+			data.frame(
+				rowId = fixture$population$rowId,
+				covariateId = rep.int(x = 103, times = nrow(fixture$population)),
+				covariateValue = seq_len(nrow(fixture$population)) * 2.5,
+				stringsAsFactors = FALSE
+			)
+		)
+		testthat::expect_equal(
+			object = allZeroModel$predict(
+				data = nonZeroPredData,
+				population = fixture$population
+			),
+			expected = allZeroBaseline
+		)
 	}
 )
 
@@ -697,6 +824,7 @@ testthat::test_that(
 			outputDirectory = initialDir,
 			response = fixture$response
 		)
+		initialScales <- model$getFeatureScales()
 		baseline <- model$predict(data = fixture$data, population = fixture$population)
 		testthat::expect_identical(
 			object = events,
@@ -735,6 +863,10 @@ testthat::test_that(
 			)
 			testthat::expect_false(object = file.exists(file.path(badDir, "model.rds")))
 			testthat::expect_true(object = model$isFitted())
+			testthat::expect_identical(
+				object = model$getFeatureScales(),
+				expected = initialScales
+			)
 			testthat::expect_equal(
 				object = model$predict(data = fixture$data, population = fixture$population),
 				expected = baseline
@@ -768,6 +900,10 @@ testthat::test_that(
 				regexp = "converged"
 			)
 			testthat::expect_false(object = file.exists(file.path(naDir, "model.rds")))
+			testthat::expect_identical(
+				object = model$getFeatureScales(),
+				expected = initialScales
+			)
 			testthat::expect_equal(
 				object = model$predict(data = fixture$data, population = fixture$population),
 				expected = baseline
@@ -805,6 +941,10 @@ testthat::test_that(
 			testthat::expect_false(object = file.exists(file.path(failDir, "model.rds")))
 			testthat::expect_true(object = model$isFitted())
 			testthat::expect_identical(
+				object = model$getFeatureScales(),
+				expected = initialScales
+			)
+			testthat::expect_identical(
 				object = events,
 				expected = c("outcome_model.fit.started", "outcome_model.fit.failed")
 			)
@@ -828,6 +968,10 @@ testthat::test_that(
 				))
 			)
 			testthat::expect_true(object = model$isFitted())
+			testthat::expect_identical(
+				object = model$getFeatureScales(),
+				expected = initialScales
+			)
 			testthat::expect_equal(
 				object = model$predict(data = fixture$data, population = fixture$population),
 				expected = baseline
@@ -986,5 +1130,610 @@ testthat::test_that(
 				regexp = "one finite numeric result"
 			)
 		}
+	}
+)
+
+testthat::test_that(
+	desc = "computeCyclopsFeatureScales and applyCyclopsFeatureScales handle modes and edge cases",
+	code = {
+		emptyScales <- data.frame(
+			covariateId = numeric(),
+			scale = numeric(),
+			stringsAsFactors = FALSE
+		)
+		emptyCov <- data.frame(
+			rowId = numeric(),
+			covariateId = numeric(),
+			covariateValue = numeric(),
+			stringsAsFactors = FALSE
+		)
+		largeId <- 4.48e11 + 1
+		mixedCov <- data.frame(
+			rowId = c(1, 2, 1, 2, 3, 4, 1, 2, 3, 4, 1, 3),
+			covariateId = c(
+				101, 101,
+				102, 102, 102, 102,
+				103, 103, 103, 103,
+				largeId, largeId
+			),
+			covariateValue = c(
+				1, 1,
+				-20, 5, 10, 15,
+				80, 120, 180, 220,
+				12, 30
+			),
+			stringsAsFactors = FALSE
+		)
+
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+				covariates = mixedCov,
+				populationRowCount = 6L,
+				normalize = "none"
+			),
+			expected = emptyScales
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+				covariates = emptyCov,
+				populationRowCount = 6L,
+				normalize = "max"
+			),
+			expected = emptyScales
+		)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+				covariates = emptyCov,
+				populationRowCount = 6L,
+				normalize = "stdev"
+			),
+			expected = emptyScales
+		)
+
+		maxScales <- PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+			covariates = mixedCov,
+			populationRowCount = 6L,
+			normalize = "max"
+		)
+		testthat::expect_identical(
+			object = maxScales$covariateId,
+			expected = c(101, 102, 103, largeId)
+		)
+		testthat::expect_equal(
+			object = maxScales$scale,
+			expected = c(1, 20, 220, 30)
+		)
+
+		stdevScales <- PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+			covariates = mixedCov,
+			populationRowCount = 6L,
+			normalize = "stdev"
+		)
+		expectedPopSd <- function(vals, nRows) {
+			padded <- c(vals, rep.int(x = 0, times = nRows - length(vals)))
+			sqrt(sum((padded - mean(padded))^2) / nRows)
+		}
+		testthat::expect_identical(
+			object = stdevScales$covariateId,
+			expected = c(101, 102, 103, largeId)
+		)
+		testthat::expect_equal(
+			object = stdevScales$scale,
+			expected = c(
+				1,
+				expectedPopSd(vals = c(-20, 5, 10, 15), nRows = 6),
+				expectedPopSd(vals = c(80, 120, 180, 220), nRows = 6),
+				expectedPopSd(vals = c(12, 30), nRows = 6)
+			),
+			tolerance = 1e-12
+		)
+
+		constNonBinaryCov <- data.frame(
+			rowId = c(1, 2, 3),
+			covariateId = c(201, 201, 201),
+			covariateValue = c(-5, -5, -5),
+			stringsAsFactors = FALSE
+		)
+		constScales <- PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+			covariates = constNonBinaryCov,
+			populationRowCount = 3L,
+			normalize = "stdev"
+		)
+		testthat::expect_equal(object = constScales$scale, expected = 5)
+
+		singleRowCov <- data.frame(
+			rowId = 1,
+			covariateId = 301,
+			covariateValue = 42,
+			stringsAsFactors = FALSE
+		)
+		singleRowScales <- PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+			covariates = singleRowCov,
+			populationRowCount = 1L,
+			normalize = "stdev"
+		)
+		testthat::expect_equal(object = singleRowScales$scale, expected = 42)
+
+		hugeCov <- data.frame(
+			rowId = c(1, 2),
+			covariateId = c(401, 401),
+			covariateValue = c(1e200, 2e200),
+			stringsAsFactors = FALSE
+		)
+		hugeScales <- PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+			covariates = hugeCov,
+			populationRowCount = 4L,
+			normalize = "stdev"
+		)
+		testthat::expect_true(object = is.finite(hugeScales$scale))
+		testthat::expect_equal(
+			object = hugeScales$scale,
+			expected = 1e200 * expectedPopSd(vals = c(1, 2), nRows = 4),
+			tolerance = 1e-12
+		)
+
+		applyCov <- data.frame(
+			rowId = c(1, 2, 3, 4),
+			covariateId = c(101, 102, 999, 501),
+			covariateValue = c(1, -20, 7, 1e-310),
+			stringsAsFactors = FALSE
+		)
+		applyScales <- data.frame(
+			covariateId = c(101, 102, 501),
+			scale = c(1, 20, 1e100),
+			stringsAsFactors = FALSE
+		)
+		scaled <- PatientLevelCausalEffect:::applyCyclopsFeatureScales(
+			covariates = applyCov,
+			featureScales = applyScales
+		)
+		testthat::expect_identical(
+			object = scaled,
+			expected = data.frame(
+				rowId = c(1, 2, 3),
+				covariateId = c(101, 102, 999),
+				covariateValue = c(1, -1, 7),
+				stringsAsFactors = FALSE
+			)
+		)
+
+		overflowCov <- data.frame(
+			rowId = 1,
+			covariateId = 601,
+			covariateValue = 1e308,
+			stringsAsFactors = FALSE
+		)
+		overflowScales <- data.frame(
+			covariateId = 601,
+			scale = 1e-10,
+			stringsAsFactors = FALSE
+		)
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::applyCyclopsFeatureScales(
+				covariates = overflowCov,
+				featureScales = overflowScales
+			),
+			regexp = "finite numeric"
+		)
+
+		badScales <- list(
+			wrongCols = data.frame(id = 1, scale = 1, stringsAsFactors = FALSE),
+			notDataFrame = list(covariateId = 1, scale = 1),
+			zeroScale = data.frame(covariateId = 1, scale = 0, stringsAsFactors = FALSE),
+			negativeScale = data.frame(covariateId = 1, scale = -2, stringsAsFactors = FALSE),
+			naScale = data.frame(covariateId = 1, scale = NA_real_, stringsAsFactors = FALSE),
+			infScale = data.frame(covariateId = 1, scale = Inf, stringsAsFactors = FALSE),
+			dupId = data.frame(
+				covariateId = c(1, 1),
+				scale = c(2, 3),
+				stringsAsFactors = FALSE
+			),
+			fractionalId = data.frame(covariateId = 1.5, scale = 2, stringsAsFactors = FALSE),
+			classedId = data.frame(
+				covariateId = structure(1, class = "integer64"),
+				scale = 2,
+				stringsAsFactors = FALSE
+			),
+			classedScale = data.frame(
+				covariateId = 1,
+				scale = structure(2, class = "integer64"),
+				stringsAsFactors = FALSE
+			)
+		)
+		for (candidate in badScales) {
+			testthat::expect_error(
+				object = PatientLevelCausalEffect:::applyCyclopsFeatureScales(
+					covariates = applyCov,
+					featureScales = candidate
+				),
+				regexp = "featureScales"
+			)
+		}
+		invalidNormalizeValues <- list(
+			unknown = "median",
+			na = NA_character_,
+			null = NULL,
+			classed = structure(.Data = "max", class = "custom")
+		)
+		for (candidate in invalidNormalizeValues) {
+			testthat::expect_error(
+				object = PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+					covariates = mixedCov,
+					populationRowCount = 6L,
+					normalize = candidate
+				),
+				regexp = "normalize must be one of"
+			)
+		}
+
+		invalidRowCounts <- list(
+			zero = 0,
+			negative = -1,
+			fractional = 1.5,
+			na = NA_real_,
+			inf = Inf,
+			classed = structure(.Data = 1, class = "integer64")
+		)
+		for (candidate in invalidRowCounts) {
+			testthat::expect_error(
+				object = PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+					covariates = mixedCov,
+					populationRowCount = candidate,
+					normalize = "max"
+				),
+				regexp = "populationRowCount must be a positive whole number"
+			)
+		}
+
+		zeroCov <- data.frame(
+			rowId = 1,
+			covariateId = 701,
+			covariateValue = 0,
+			stringsAsFactors = FALSE
+		)
+		for (mode in c("max", "stdev")) {
+			zeroScales <- PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+				covariates = zeroCov,
+				populationRowCount = 4L,
+				normalize = mode
+			)
+			testthat::expect_identical(
+				object = zeroScales,
+				expected = data.frame(
+					covariateId = 701,
+					scale = 1,
+					stringsAsFactors = FALSE
+				)
+			)
+			for (badValue in c(NA_real_, Inf)) {
+				nonFiniteCov <- data.frame(
+					rowId = 1,
+					covariateId = 702,
+					covariateValue = badValue,
+					stringsAsFactors = FALSE
+				)
+				testthat::expect_error(
+					object = PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+						covariates = nonFiniteCov,
+						populationRowCount = 4L,
+						normalize = mode
+					),
+					regexp = "finite numeric"
+				)
+			}
+		}
+
+		binaryCov <- data.frame(
+			rowId = c(1, 2, 3),
+			covariateId = c(801, 801, 801),
+			covariateValue = c(1, 1, 1),
+			stringsAsFactors = FALSE
+		)
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+				covariates = mixedCov,
+				populationRowCount = 2L,
+				normalize = "max"
+			),
+			regexp = "exceed populationRowCount"
+		)
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+				covariates = binaryCov,
+				populationRowCount = 2L,
+				normalize = "stdev"
+			),
+			regexp = "exceed populationRowCount"
+		)
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::computeCyclopsFeatureScales(
+				covariates = mixedCov,
+				populationRowCount = 2L,
+				normalize = "stdev"
+			),
+			regexp = "exceed populationRowCount"
+		)
+
+		for (targetId in c(101, 999)) {
+			for (badValue in c(NA_real_, Inf)) {
+				badApplyCov <- data.frame(
+					rowId = 1,
+					covariateId = targetId,
+					covariateValue = badValue,
+					stringsAsFactors = FALSE
+				)
+				testthat::expect_error(
+					object = PatientLevelCausalEffect:::applyCyclopsFeatureScales(
+						covariates = badApplyCov,
+						featureScales = applyScales
+					),
+					regexp = "finite numeric"
+				)
+			}
+		}
+	}
+)
+
+testthat::test_that(
+	desc = stringr::str_c(
+		"CyclopsLinearMetaModel normalizes mixed-scale covariates ",
+		"consistently across fit and predict"
+	),
+	code = {
+		makeMixedScaleData <- function(scaleFactor = 1) {
+			rowIds <- as.numeric(seq_len(40L))
+			nRows <- length(rowIds)
+			idx <- seq_len(nRows)
+			binaryVal <- as.integer((idx %% 3L) == 0L)
+			unscaledSbp <- seq(from = 80, to = 220, length.out = nRows)
+			sbpVal <- unscaledSbp * scaleFactor
+			unscaledCount <- ifelse(
+				test = (idx %% 4L) == 0L,
+				yes = ((idx * 7L) %% 50L) + 1,
+				no = 0
+			)
+			countVal <- unscaledCount * scaleFactor
+			signedVal <- -2.5 + 17.5 * sin(idx * 1.1)
+
+			covariates <- rbind(
+				data.frame(
+					rowId = rowIds[binaryVal != 0L],
+					covariateId = rep.int(x = 101, times = sum(binaryVal != 0L)),
+					covariateValue = as.numeric(binaryVal[binaryVal != 0L]),
+					stringsAsFactors = FALSE
+				),
+				data.frame(
+					rowId = rowIds,
+					covariateId = rep.int(x = 102, times = nRows),
+					covariateValue = as.numeric(sbpVal),
+					stringsAsFactors = FALSE
+				),
+				data.frame(
+					rowId = rowIds[countVal != 0],
+					covariateId = rep.int(x = 103, times = sum(countVal != 0)),
+					covariateValue = as.numeric(countVal[countVal != 0]),
+					stringsAsFactors = FALSE
+				),
+				data.frame(
+					rowId = rowIds[signedVal != 0],
+					covariateId = rep.int(x = 104, times = sum(signedVal != 0)),
+					covariateValue = as.numeric(signedVal[signedVal != 0]),
+					stringsAsFactors = FALSE
+				)
+			)
+
+			covariateData <- FeatureExtraction::createEmptyCovariateData(
+				cohortIds = 1L,
+				aggregated = FALSE,
+				temporal = FALSE
+			)
+			covariateData$covariates <- covariates
+			covariateData$covariateRef <- data.frame(
+				covariateId = c(101, 102, 103, 104),
+				covariateName = c("Binary", "SBP", "Count", "Signed"),
+				analysisId = c(1L, 1L, 1L, 1L),
+				conceptId = c(10, 20, 30, 40),
+				stringsAsFactors = FALSE
+			)
+			covariateData$analysisRef <- data.frame(
+				analysisId = 1L,
+				analysisName = "Baseline",
+				domainId = "Measurement",
+				startDay = -30L,
+				endDay = -1L,
+				isBinary = "N",
+				missingMeansZero = "Y",
+				stringsAsFactors = FALSE
+			)
+			population <- data.frame(
+				rowId = rowIds,
+				subjectId = rowIds + 1000,
+				treatment = rep(x = c(0L, 1L), length.out = nRows),
+				cohortDefinitionId = rep(x = c(20L, 10L), length.out = nRows),
+				indexDate = as.Date(rep(x = "2020-01-01", times = nRows)),
+				cohortEndDate = as.Date(rep(x = "2020-01-20", times = nRows)),
+				observationPeriodStartDate = as.Date(rep(x = "2019-01-01", times = nRows)),
+				observationPeriodEndDate = as.Date(rep(x = "2020-01-31", times = nRows)),
+				followUpEndDate = as.Date(rep(x = "2020-01-20", times = nRows)),
+				stringsAsFactors = FALSE
+			)
+			outcomes <- data.frame(
+				rowId = rowIds[c(1L, 2L)],
+				outcomeId = c(30L, 30L),
+				outcomeDate = as.Date(c("2020-01-06", "2020-01-06")),
+				daysToEvent = c(5L, 5L),
+				stringsAsFactors = FALSE
+			)
+			data <- PatientLevelCausalEffect:::newPlceData(
+				covariateData = covariateData,
+				population = population,
+				outcomes = outcomes,
+				studySettings = PatientLevelCausalEffect::createPlceStudySettings(
+					targetId = 10L,
+					comparatorId = 20L,
+					outcomeIds = 30L,
+					riskWindowEnd = 14L
+				)
+			)
+			trainIds <- rowIds[1:28]
+			testIds <- rowIds[29:40]
+			signal <- 0.25 * binaryVal +
+				0.35 * ((unscaledSbp - 150) / 70) +
+				0.20 * (unscaledCount / 50) -
+				0.20 * (signedVal / 20)
+			yTrain <- pmax(-0.95, pmin(0.95, signal[1:28]))
+			list(
+				data = data,
+				trainPop = data.frame(rowId = trainIds, stringsAsFactors = FALSE),
+				testPop = data.frame(rowId = testIds, stringsAsFactors = FALSE),
+				response = data.frame(
+					rowId = trainIds,
+					value = yTrain,
+					stringsAsFactors = FALSE
+				)
+			)
+		}
+
+		base <- makeMixedScaleData(scaleFactor = 1)
+		scaled100 <- makeMixedScaleData(scaleFactor = 100)
+		withr::defer(expr = Andromeda::close(base$data))
+		withr::defer(expr = Andromeda::close(scaled100$data))
+		baseSnapshot <- snapshotPlceData(base$data)
+		scaledSnapshot <- snapshotPlceData(scaled100$data)
+
+		priors <- list(
+			laplace = Cyclops::createPrior(
+				priorType = "laplace",
+				variance = 0.01,
+				useCrossValidation = FALSE
+			),
+			normal = Cyclops::createPrior(
+				priorType = "normal",
+				variance = 0.01,
+				useCrossValidation = FALSE
+			),
+			elasticnet = Cyclops::createPrior(
+				priorType = "elasticnet",
+				variance = 0.01,
+				laplaceFraction = 0.5,
+				useCrossValidation = FALSE
+			),
+			laplaceCv = Cyclops::createPrior(
+				priorType = "laplace",
+				useCrossValidation = TRUE
+			)
+		)
+		fixedControl <- Cyclops::createControl(noiseLevel = "silent")
+		cvControl <- Cyclops::createControl(
+			cvType = "auto",
+			fold = 3L,
+			minCVData = 3L,
+			seed = 42L,
+			noiseLevel = "silent"
+		)
+
+		for (mode in c("max", "stdev", "none")) {
+			for (priorName in names(priors)) {
+				control <- if (identical(x = priorName, y = "laplaceCv")) {
+					cvControl
+				} else {
+					fixedControl
+				}
+				settings <- PatientLevelCausalEffect::createLinearRegressionMetaModelSettings(
+					prior = priors[[priorName]],
+					control = control,
+					normalize = mode
+				)
+				model <- PatientLevelCausalEffect:::createLinearMetaModel(
+					metaModelSettings = settings
+				)
+				outDir <- cyclopsTestDirectory()
+				fitted <- model$fit(
+					data = base$data,
+					population = base$trainPop,
+					outputDirectory = outDir,
+					response = base$response
+				)
+				artifact <- readRDS(file = file.path(outDir, "model.rds"))
+				testthat::expect_identical(
+					object = artifact$featureScales,
+					expected = model$getFeatureScales()
+				)
+				trainPreds <- model$predict(
+					data = base$data,
+					population = base$trainPop
+				)
+				expectedInSample <- PatientLevelCausalEffect:::alignCyclopsPredictions(
+					predictions = stats::predict(object = fitted),
+					requestedRowIds = base$trainPop$rowId
+				)
+				testthat::expect_equal(
+					object = trainPreds,
+					expected = expectedInSample,
+					tolerance = 1e-10
+				)
+				testPreds <- model$predict(
+					data = base$data,
+					population = base$testPop
+				)
+				expectedReloadedTest <- directCyclopsPredict(
+					fittedModel = artifact$model,
+					data = base$data,
+					population = base$testPop,
+					featureScales = artifact$featureScales
+				)
+				testthat::expect_equal(
+					object = testPreds,
+					expected = expectedReloadedTest,
+					tolerance = 1e-10
+				)
+
+				if (mode %in% c("max", "stdev") ||
+					priorName %in% c("laplace", "normal", "elasticnet")) {
+					rescaledModel <- PatientLevelCausalEffect:::createLinearMetaModel(
+						metaModelSettings = settings
+					)
+					rescaledModel$fit(
+						data = scaled100$data,
+						population = scaled100$trainPop,
+						outputDirectory = cyclopsTestDirectory(),
+						response = scaled100$response
+					)
+					rescaledTestPreds <- rescaledModel$predict(
+						data = scaled100$data,
+						population = scaled100$testPop
+					)
+					if (mode %in% c("max", "stdev")) {
+						testthat::expect_equal(
+							object = rescaledTestPreds,
+							expected = testPreds,
+							tolerance = 1e-6
+						)
+						baseScales <- model$getFeatureScales()
+						rescaledScales <- rescaledModel$getFeatureScales()
+						targetIdx <- baseScales$covariateId %in% c(102, 103)
+						testthat::expect_equal(
+							object = rescaledScales$scale[targetIdx],
+							expected = baseScales$scale[targetIdx] * 100,
+							tolerance = 1e-10
+						)
+					} else {
+						testthat::expect_gt(
+							object = max(abs(rescaledTestPreds - testPreds)),
+							expected = 1e-3
+						)
+					}
+				}
+			}
+		}
+
+		testthat::expect_identical(
+			object = snapshotPlceData(base$data),
+			expected = baseSnapshot
+		)
+		testthat::expect_identical(
+			object = snapshotPlceData(scaled100$data),
+			expected = scaledSnapshot
+		)
 	}
 )
