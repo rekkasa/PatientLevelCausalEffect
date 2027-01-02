@@ -96,7 +96,8 @@
    `(rowId, covariateId)` entries, drops zeros, applies stored `featureScales`,
    and short-circuits intercept-only models. `RangerRandomForestMetaModel`
    aligns sparse `dgCMatrix` inputs via `toSparseMatrix()` and
-   `alignSparsePredictionMatrix()` before calling `stats::predict()`.
+   `alignSparsePredictionMatrix()`, reapplies canonical fit-time column names,
+   and scores via `stats::predict()`.
    - **Outputs (in requested `population$rowId` order):** S and T score
      counterfactuals / arm models and return `rowId`, `mu0`, `mu1`,
      `plce = mu0 - mu1`. X scores `tau_0`, `tau_1`, and `weight` and returns
@@ -126,24 +127,23 @@
   and fail if a nonempty `includeCovariateIds` omits `999`.
 - **Fit atomicity & persistence:** Output directories must be new or empty;
   learners commit in-memory fitted state only after all component fits and
-  saves succeed (`model/` for PLP, `model.rds` for Cyclops). Failed fits may
-  leave partial artifacts on disk and must be retried in a fresh directory.
+  saves succeed (`model/` for PLP, `model.rds` for Cyclops and `ranger`
+  meta-models). Failed fits may leave partial artifacts on disk and must be
+  retried in a fresh directory.
 - **Outcome & CV requirements:** Training requires both arms and both outcome
   classes (within each arm for T and X). `CyclopsLinearMetaModel` requires
   `Cyclops (>= 4.0.2)` (`Remotes: OHDSI/Cyclops@develop`), enforces
-  `return_flag == "SUCCESS"` with finite coefficients, performs adapter-managed
-  per-`covariateId` scaling (`normalize = "max"` default, `"stdev"`, or
-  `"none"`) before `Cyclops::convertToCyclopsData(..., normalize = NULL)`,
-  persists `featureScales` in `model.rds` (reapplying them at prediction time,
-  with raw `cyclopsFit` coefficients on the scaled space when
+  `return_flag == "SUCCESS"` with finite coefficients, applies adapter-managed
+  per-`covariateId` scaling (`normalize = "max"` default, `"stdev"`, `"none"`)
+  before `Cyclops::convertToCyclopsData(..., normalize = NULL)`, persists and
+  reapplies `featureScales` in `model.rds` (raw coefficients stay scaled when
   `normalize != "none"`), and checks `nrow(population) >= fold` and
-  `minCVData` when CV is enabled. `RangerRandomForestMetaModel` requires
-  optional `Suggests: ranger (>= 0.16.0)` (checked upfront in `XLearner$fit()`
-  before Stage 1 fitting or directory creation), forces continuous regression
-  (`classification = FALSE`, `write.forest = TRUE`), tunes candidate vectors
-  by OOB MSE (with deterministic first-position tie-breaking and a single
-  importance refit when `importance != "none"`), and persists
-  `tuningResults` alongside the winning `ranger` object in `model.rds`.
+  `minCVData` for CV. `RangerRandomForestMetaModel` requires optional
+  `Suggests: ranger (>= 0.16.0)` (checked upfront in `XLearner$fit()` before
+  Stage 1 fitting or directory creation), forces regression
+  (`classification = FALSE`, `write.forest = TRUE`), tunes candidate vectors by
+  OOB MSE (first-position tie-breaking, single importance refit when
+  `importance != "none"`), and persists `tuningResults` in `model.rds`.
 - **Logging hygiene:** `logPlceEvent()` emits only allowlisted operational
   keys via `ParallelLogger`, never configures global appenders, and never logs
   credentials, subject/row IDs, dates, or model payloads.

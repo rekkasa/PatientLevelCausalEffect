@@ -37,7 +37,8 @@
   Settings constructors (`R/LearnerSettings.R`) validate configurations upfront
   as plain classed lists; `createPlceLearner()` revalidates and constructs R6
   learners (`R/LearnerBoundary.R`), which delegate backend execution and
-  persistence to R6 adapters (`PlpOutcomeModel`, `CyclopsLinearMetaModel`).
+  persistence to R6 adapters (`PlpOutcomeModel`, `CyclopsLinearMetaModel`,
+  `RangerRandomForestMetaModel`).
   *Trade-off:* verbose constructor boilerplate, but clean separation between
   serializable specs and stateful fitted adapters and no leakage of backend
   details into learner logic. *Evidence:* `R/LearnerSettings.R`,
@@ -78,9 +79,9 @@
   directly against raw `newCovariates` when Cyclops built-in normalization is
   non-`NULL`. Training-arm `(covariateId, scale)` divisors are persisted in
   `model.rds$featureScales` (and exposed via `getFeatureScales()`) and
-  reapplied during `predict()`. `alignSparsePredictionMatrix()` is retained in
-  `R/FeatureAlignment.R` for future sparse-matrix meta-models (e.g., random
-  forest). *Trade-off:* drops `glmnet` and aligns on HADES/Cyclops tooling, at
+  reapplied during `predict()`. `alignSparsePredictionMatrix()` in
+  `R/FeatureAlignment.R` serves sparse-matrix meta-models (used by
+  `RangerRandomForestMetaModel`). *Trade-off:* drops `glmnet` and aligns on HADES/Cyclops tooling, at
   the cost of requiring `Cyclops (>= 4.0.2)` via `Remotes: OHDSI/Cyclops@develop`
   (not yet on CRAN); additionally, when `normalize != "none"`, raw `cyclopsFit`
   coefficients in `getModel()` / `model.rds$model` live on the scaled feature
@@ -119,7 +120,8 @@
   OOB tuning avoids $K$-fold CV runtime cost at the expense of requiring OOB
   error availability on multi-candidate grids. *Evidence:* `DESCRIPTION`,
   `R/RangerRandomForestMetaModel.R`, `R/LearnerSettings.R`, `R/MetaModel.R`,
-  `R/LearnerBoundary.R`, `.project/TASKS/018-ranger-random-forest-meta-model.md`.
+  `R/LearnerBoundary.R`, `.project/TASKS/018-ranger-random-forest-meta-model.md`,
+  commit `ffeb5d7`.
 
 - **Allowlisted operational logging without mutating global logger state.**
   `logPlceEvent()` and `withPlceEvent()` log only allowlisted coarse operational
@@ -131,7 +133,7 @@
 
 ## What changed and why
 
-- **2027-01-02:** Implemented `RangerRandomForestMetaModel` and wired
+- **2027-01-02 (`ffeb5d7`):** Implemented `RangerRandomForestMetaModel` and wired
   `RandomForestMetaModelSettings` into `fitMetaModel()` and `XLearner$fit()`
   (supporting RF on either or both arms, including mixed linear + RF configs).
   Added `Suggests: ranger (>= 0.16.0)`, appended `numberOfThreads = 1L` to
