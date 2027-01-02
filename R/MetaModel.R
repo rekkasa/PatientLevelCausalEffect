@@ -1,20 +1,26 @@
 #' Fit a continuous pseudo-outcome meta-model
 #'
-#' @description Fits a linear-regression pseudo-outcome model through the
-#' continuous least-squares `CyclopsLinearMetaModel` adapter.
+#' @description Fits a continuous pseudo-outcome model through either the
+#' least-squares `CyclopsLinearMetaModel` adapter or the regression
+#' `RangerRandomForestMetaModel` adapter.
 #' @param data An open, valid `PlceData` object.
-#' @param settings A `LinearRegressionMetaModelSettings` specification.
+#' @param settings A `LinearRegressionMetaModelSettings` or
+#' `RandomForestMetaModelSettings` specification.
 #' @param population A nonempty data frame containing `rowId` and
 #' `pseudoOutcome`.
 #' @param outputDirectory A new or empty directory for model artifacts.
-#' @returns A list containing the fitted adapter (`metaModel`) and raw
-#' `cyclopsFit` model (`fittedModel`).
+#' @returns A list containing the fitted adapter (`metaModel`) and raw fitted
+#' model (`fittedModel`: `cyclopsFit` or `ranger`).
 #' @keywords internal
 #' @noRd
 fitMetaModel <- function(data, settings, population, outputDirectory) {
 	validateMetaModelSettings(settings = settings)
-	if (!inherits(x = settings, what = "LinearRegressionMetaModelSettings")) {
-		rlang::abort("settings must inherit from LinearRegressionMetaModelSettings.")
+	isLinear <- inherits(x = settings, what = "LinearRegressionMetaModelSettings")
+	isRandomForest <- inherits(x = settings, what = "RandomForestMetaModelSettings")
+	if (!isLinear && !isRandomForest) {
+		rlang::abort(
+			"settings must inherit from LinearRegressionMetaModelSettings or RandomForestMetaModelSettings."
+		)
 	}
 	validatePlceData(data = data, purpose = "prediction")
 	if (!is.data.frame(population) || !all(c("rowId", "pseudoOutcome") %in% names(population))) {
@@ -46,7 +52,11 @@ fitMetaModel <- function(data, settings, population, outputDirectory) {
 		value = pseudoOutcome,
 		stringsAsFactors = FALSE
 	)
-	metaModel <- createLinearMetaModel(metaModelSettings = settings)
+	metaModel <- if (isLinear) {
+		createLinearMetaModel(metaModelSettings = settings)
+	} else {
+		createRandomForestMetaModel(metaModelSettings = settings)
+	}
 	fittedModel <- metaModel$fit(
 		data = data,
 		population = population,

@@ -404,6 +404,30 @@ testthat::test_that(
 			),
 			regexp = "numberOfTrees"
 		)
+
+		missingNumberOfThreads <- createRandomForestMetaModelSettings()
+		missingNumberOfThreads$numberOfThreads <- NULL
+		missingNumberOfThreads <- missingNumberOfThreads[
+			setdiff(names(missingNumberOfThreads), "numberOfThreads")
+		]
+		class(missingNumberOfThreads) <- c(
+			"RandomForestMetaModelSettings", "MetaModelSettings"
+		)
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::validateMetaModelSettings(
+				settings = missingNumberOfThreads
+			),
+			regexp = "metaModelSettings"
+		)
+
+		duplicateTunable <- createRandomForestMetaModelSettings()
+		duplicateTunable$numberOfTrees <- c(100L, 100L)
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::validateMetaModelSettings(
+				settings = duplicateTunable
+			),
+			regexp = "numberOfTrees"
+		)
 	}
 )
 
@@ -435,7 +459,8 @@ testthat::test_that(
 					regularizationFactor = 1,
 					regularizationUsesDepth = FALSE,
 					calculateOutOfBagError = TRUE,
-					seed = 1L
+					seed = 1L,
+					numberOfThreads = 1L
 				),
 				class = c("RandomForestMetaModelSettings", "MetaModelSettings")
 			)
@@ -461,7 +486,8 @@ testthat::test_that(
 			regularizationFactor = 0.5,
 			regularizationUsesDepth = TRUE,
 			calculateOutOfBagError = FALSE,
-			seed = 0
+			seed = 0,
+			numberOfThreads = 4
 		)
 		testthat::expect_identical(object = custom$numberOfTrees, expected = 2L)
 		testthat::expect_identical(object = custom$numberOfVariablesToTry, expected = 1L)
@@ -470,6 +496,7 @@ testthat::test_that(
 		testthat::expect_identical(object = custom$maximumDepth, expected = 3L)
 		testthat::expect_identical(object = custom$numberOfRandomSplits, expected = 2L)
 		testthat::expect_identical(object = custom$seed, expected = 0L)
+		testthat::expect_identical(object = custom$numberOfThreads, expected = 4L)
 		testthat::expect_identical(
 			object = custom$splitSelectionWeights,
 			expected = splitSelectionWeights
@@ -478,6 +505,57 @@ testthat::test_that(
 			object = custom$alwaysSplitCovariateIds,
 			expected = alwaysSplitCovariateIds
 		)
+
+		testthat::expect_null(
+			object = createRandomForestMetaModelSettings(numberOfThreads = NULL)$numberOfThreads
+		)
+		testthat::expect_identical(
+			object = createRandomForestMetaModelSettings(maximumDepth = 0L)$maximumDepth,
+			expected = 0L
+		)
+		testthat::expect_identical(
+			object = createRandomForestMetaModelSettings(maximumDepth = c(0L, 5L))$maximumDepth,
+			expected = c(0L, 5L)
+		)
+
+		tuned <- createRandomForestMetaModelSettings(
+			numberOfTrees = c(100, 200),
+			numberOfVariablesToTry = c(1, 3),
+			minimumNodeSize = c(2, 5),
+			minimumTerminalNodeSize = c(1, 3),
+			maximumDepth = c(0, 4),
+			sampleFraction = c(0.6, 0.8),
+			regularizationFactor = c(0.5, 1)
+		)
+		testthat::expect_identical(object = tuned$numberOfTrees, expected = c(100L, 200L))
+		testthat::expect_identical(object = tuned$numberOfVariablesToTry, expected = c(1L, 3L))
+		testthat::expect_identical(object = tuned$minimumNodeSize, expected = c(2L, 5L))
+		testthat::expect_identical(object = tuned$minimumTerminalNodeSize, expected = c(1L, 3L))
+		testthat::expect_identical(object = tuned$maximumDepth, expected = c(0L, 4L))
+		testthat::expect_identical(object = tuned$sampleFraction, expected = c(0.6, 0.8))
+		testthat::expect_identical(object = tuned$regularizationFactor, expected = c(0.5, 1.0))
+
+		testthat::expect_silent(
+			createRandomForestMetaModelSettings(
+				numberOfTrees = c(100L, 200L),
+				sampleWithReplacement = FALSE,
+				sampleFraction = NULL
+			)
+		)
+		testthat::expect_silent(
+			createRandomForestMetaModelSettings(
+				sampleWithReplacement = FALSE,
+				sampleFraction = 1
+			)
+		)
+		testthat::expect_silent(
+			createRandomForestMetaModelSettings(
+				calculateOutOfBagError = FALSE,
+				sampleWithReplacement = FALSE,
+				sampleFraction = 1
+			)
+		)
+
 		for (importance in c("none", "impurity", "impurityCorrected", "permutation")) {
 			testthat::expect_silent(
 				createRandomForestMetaModelSettings(importance = importance)
@@ -494,15 +572,38 @@ testthat::test_that(
 testthat::test_that(
 	desc = "random-forest meta-model settings reject invalid field values",
 	code = {
+		classedOne <- structure(.Data = 1, class = "custom")
+		matrixOne <- matrix(1L, nrow = 1L, ncol = 1L)
 		invalidFields <- list(
-			numberOfTrees = list(NULL, 0, 1.5, Inf),
-			numberOfVariablesToTry = list(0, 1.5, Inf),
+			numberOfTrees = list(
+				NULL, numeric(), integer(), 0, 1.5, Inf, NA_integer_,
+				c(100L, NA_integer_), c(100L, 100L), c(1L, 1),
+				classedOne, matrixOne
+			),
+			numberOfVariablesToTry = list(
+				numeric(), 0, 1.5, Inf, NA_real_,
+				c(1L, 1L), c(1L, Inf), classedOne, matrixOne
+			),
 			importance = list(NA_character_, "other", c("none", "impurity")),
-			minimumNodeSize = list(0, 1.5),
-			minimumTerminalNodeSize = list(0, 1.5),
-			maximumDepth = list(0, 1.5, Inf),
+			minimumNodeSize = list(
+				numeric(), 0, 1.5, NA_real_, Inf,
+				c(2L, 2L), classedOne, matrixOne
+			),
+			minimumTerminalNodeSize = list(
+				numeric(), 0, 1.5, NA_real_, Inf,
+				c(1L, 1L), classedOne, matrixOne
+			),
+			maximumDepth = list(
+				numeric(), -1, 1.5, Inf, NA_integer_,
+				c(0L, 0L), c(0L, -1L), classedOne, matrixOne
+			),
 			sampleWithReplacement = list(NA, 1, c(TRUE, FALSE)),
-			sampleFraction = list(NA_real_, 0, 1.1, Inf),
+			sampleFraction = list(
+				numeric(), NA_real_, 0, 1.1, Inf,
+				c(0.5, NA_real_), c(0.5, 0.5), c(0.5, 1.2),
+				structure(.Data = 0.5, class = "custom"),
+				matrix(0.5, nrow = 1L, ncol = 1L)
+			),
 			splitRule = list(NA_character_, "other", c("variance", "maxStat")),
 			numberOfRandomSplits = list(0, 1.5, Inf),
 			maximumStatisticAlpha = list(0, 1, Inf),
@@ -514,15 +615,25 @@ testthat::test_that(
 				c("1" = 1.1),
 				c("1" = 0.2, "1" = 0.8),
 				c("01" = 0.2, "1" = 0.8),
-				c("invalid" = 0.5)
+				c("invalid" = 0.5),
+				structure(.Data = c("101" = 0.5), class = "custom")
 			),
 			alwaysSplitCovariateIds = list(numeric(), c(0, 1), c(1, 1), c(1, Inf)),
 			scalePermutationImportance = list(NA, 1, c(TRUE, FALSE)),
 			calculateLocalImportance = list(NA, 1, c(TRUE, FALSE)),
-			regularizationFactor = list(0, 1.1, Inf),
+			regularizationFactor = list(
+				numeric(), 0, 1.1, Inf, NA_real_,
+				c(0.5, 0.5), c(0.5, 0),
+				structure(.Data = 0.5, class = "custom"),
+				matrix(0.5, nrow = 1L, ncol = 1L)
+			),
 			regularizationUsesDepth = list(NA, 1, c(TRUE, FALSE)),
 			calculateOutOfBagError = list(NA, 1, c(TRUE, FALSE)),
-			seed = list(-1, 1.5, Inf)
+			seed = list(-1, 1.5, Inf),
+			numberOfThreads = list(
+				0, -1, 1.5, Inf, NA_integer_, c(1L, 2L), "1",
+				classedOne, matrixOne
+			)
 		)
 		for (field in names(invalidFields)) {
 			for (value in invalidFields[[field]]) {
@@ -570,6 +681,28 @@ testthat::test_that(
 				alwaysSplitCovariateIds = 1
 			),
 			regexp = "overlapping"
+		)
+		testthat::expect_error(
+			object = createRandomForestMetaModelSettings(
+				numberOfTrees = c(100L, 200L),
+				calculateOutOfBagError = FALSE
+			),
+			regexp = "calculateOutOfBagError"
+		)
+		testthat::expect_error(
+			object = createRandomForestMetaModelSettings(
+				numberOfTrees = c(100L, 200L),
+				sampleWithReplacement = FALSE,
+				sampleFraction = 1
+			),
+			regexp = "sampleFraction"
+		)
+		testthat::expect_error(
+			object = createRandomForestMetaModelSettings(
+				sampleWithReplacement = FALSE,
+				sampleFraction = c(0.6, 1)
+			),
+			regexp = "sampleFraction"
 		)
 
 		testthat::expect_silent(

@@ -314,8 +314,7 @@ testthat::test_that(
 			testthat::expect_false(object = dir.exists(outputDirectory))
 		}
 
-		randomForestSettings <- PatientLevelCausalEffect::createRandomForestMetaModelSettings()
-		for (invalidSettings in list(randomForestSettings, list())) {
+		for (invalidSettings in list(list())) {
 			outputDirectory <- tempfile(pattern = "meta-model-invalid-settings-")
 			testthat::expect_error(
 				object = PatientLevelCausalEffect:::fitMetaModel(
@@ -324,7 +323,7 @@ testthat::test_that(
 					population = fixture$population,
 					outputDirectory = outputDirectory
 				),
-				regexp = "LinearRegressionMetaModelSettings|MetaModelSettings"
+				regexp = "MetaModelSettings"
 			)
 			testthat::expect_false(object = dir.exists(outputDirectory))
 		}
@@ -523,5 +522,191 @@ testthat::test_that(
 		testthat::expect_identical(object = caught, expected = failure)
 		testthat::expect_true(object = dir.exists(outputDirectory))
 		testthat::expect_false(object = file.exists(file.path(outputDirectory, "model.rds")))
+	}
+)
+
+testthat::test_that(
+	desc = "fitMetaModel dispatches RandomForestMetaModelSettings and enforces isFitted",
+	code = {
+		fixture <- makeMetaModelFixture()
+		withr::defer(expr = Andromeda::close(fixture$data))
+		settings <- PatientLevelCausalEffect::createRandomForestMetaModelSettings(
+			numberOfTrees = c(20L, 40L),
+			seed = 7L
+		)
+		outputDirectory <- metaModelTestDirectory()
+		observed <- list(
+			created = 0L,
+			settings = NULL,
+			outputDirectory = NULL,
+			response = NULL
+		)
+		fakeModel <- structure(list(treetype = "Regression"), class = "ranger")
+		fakeAdapter <- list(
+			fit = function(data, population, outputDirectory, response) {
+				observed$outputDirectory <<- outputDirectory
+				observed$response <<- response
+				fakeModel
+			},
+			isFitted = function() TRUE
+		)
+		testthat::local_mocked_bindings(
+			createRandomForestMetaModel = function(metaModelSettings) {
+				observed$created <<- observed$created + 1L
+				observed$settings <<- metaModelSettings
+				fakeAdapter
+			},
+			.package = "PatientLevelCausalEffect"
+		)
+
+		result <- PatientLevelCausalEffect:::fitMetaModel(
+			data = fixture$data,
+			settings = settings,
+			population = fixture$population,
+			outputDirectory = outputDirectory
+		)
+		testthat::expect_identical(object = observed$created, expected = 1L)
+		testthat::expect_identical(object = observed$settings, expected = settings)
+		testthat::expect_identical(
+			object = observed$outputDirectory,
+			expected = outputDirectory
+		)
+		testthat::expect_identical(
+			object = observed$response,
+			expected = data.frame(
+				rowId = fixture$population$rowId,
+				value = fixture$population$pseudoOutcome,
+				stringsAsFactors = FALSE
+			)
+		)
+		testthat::expect_identical(object = result$metaModel, expected = fakeAdapter)
+		testthat::expect_identical(object = result$fittedModel, expected = fakeModel)
+
+		unfittedAdapter <- list(
+			fit = function(...) fakeModel,
+			isFitted = function() FALSE
+		)
+		testthat::local_mocked_bindings(
+			createRandomForestMetaModel = function(metaModelSettings) unfittedAdapter,
+			.package = "PatientLevelCausalEffect"
+		)
+		testthat::expect_error(
+			object = PatientLevelCausalEffect:::fitMetaModel(
+				data = fixture$data,
+				settings = settings,
+				population = fixture$population,
+				outputDirectory = metaModelTestDirectory()
+			),
+			regexp = "did not retain"
+		)
+	}
+)
+
+testthat::test_that(
+	desc = "fitMetaModel fits a tuned ranger random-forest meta-model",
+	code = {
+		testthat::skip_if_not_installed(pkg = "ranger", minimum_version = "0.16.0")
+		fixture <- makeMetaModelFixture()
+		withr::defer(expr = Andromeda::close(fixture$data))
+		originalPopulation <- fixture$population
+		originalCovariates <- PatientLevelCausalEffect:::collectTable(
+			fixture$data$covariates
+		)
+		settings <- PatientLevelCausalEffect::createRandomForestMetaModelSettings(
+			numberOfTrees = c(25L, 50L),
+			minimumNodeSize = 3L,
+			seed = 42L,
+			numberOfThreads = 1L
+		)
+		originalSettings <- settings
+		outputDirectory <- metaModelTestDirectory()
+
+		result <- PatientLevelCausalEffect:::fitMetaModel(
+			data = fixture$data,
+			settings = settings,
+			population = fixture$population,
+			outputDirectory = outputDirectory
+		)
+
+		artifact <- readRDS(file = file.path(outputDirectory, "model.rds"))
+		testthat::expect_identical(
+			object = names(result),
+			expected = c("metaModel", "fittedModel")
+		)
+		testthat::expect_s3_class(
+			object = result$metaModel,
+			class = "RangerRandomForestMetaModel"
+		)
+		testthat::expect_s3_class(object = result$fittedModel, class = "ranger")
+		testthat::expect_identical(
+			object = result$fittedModel$treetype,
+			expected = "Regression"
+		)
+		testthat::expect_true(object = result$metaModel$isFitted())
+		testthat::expect_identical(
+			object = result$metaModel$getSettings(),
+			expected = settings
+		)
+		testthat::expect_true(
+			object = all(
+				c("model", "outcomeType", "featureSchema", "settings", "tuningResults") %in%
+					names(artifact)
+			)
+		)
+		testthat::expect_s3_class(object = artifact$model, class = "ranger")
+		testthat::expect_identical(
+			object = artifact$outcomeType,
+			expected = "continuous"
+		)
+		testthat::expect_s3_class(
+			object = artifact$featureSchema,
+			class = "PlceFeatureSchema"
+		)
+		testthat::expect_identical(object = artifact$settings, expected = settings)
+		testthat::expect_identical(
+			object = artifact$tuningResults,
+			expected = result$metaModel$getTuningResults()
+		)
+		testthat::expect_identical(
+			object = nrow(artifact$tuningResults$grid),
+			expected = 2L
+		)
+		testthat::expect_true(
+			object = is.finite(artifact$tuningResults$bestOobMse)
+		)
+
+		modelPredictions <- result$metaModel$predict(
+			data = fixture$data,
+			population = fixture$population[, "rowId", drop = FALSE]
+		)
+		reorderedPopulation <- fixture$population[
+			rev(seq_len(nrow(fixture$population))),
+			"rowId",
+			drop = FALSE
+		]
+		reorderedPredictions <- result$metaModel$predict(
+			data = fixture$data,
+			population = reorderedPopulation
+		)
+		testthat::expect_true(
+			object = is.numeric(modelPredictions) &&
+				is.null(names(modelPredictions)) &&
+				length(modelPredictions) == nrow(fixture$population) &&
+				all(is.finite(modelPredictions))
+		)
+		testthat::expect_equal(
+			object = reorderedPredictions,
+			expected = rev(modelPredictions)
+		)
+
+		testthat::expect_identical(
+			object = fixture$population,
+			expected = originalPopulation
+		)
+		testthat::expect_identical(object = settings, expected = originalSettings)
+		testthat::expect_identical(
+			object = PatientLevelCausalEffect:::collectTable(fixture$data$covariates),
+			expected = originalCovariates
+		)
 	}
 )

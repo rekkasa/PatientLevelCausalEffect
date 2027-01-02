@@ -29,6 +29,7 @@ Imports:
     withr
 Suggests:
     devtools,
+    ranger (>= 0.16.0),
     renv,
     roxygen2,
     testthat (>= 3.0.0),

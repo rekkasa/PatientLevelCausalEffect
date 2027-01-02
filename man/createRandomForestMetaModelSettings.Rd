@@ -24,25 +24,32 @@ createRandomForestMetaModelSettings(
   regularizationFactor = 1,
   regularizationUsesDepth = FALSE,
   calculateOutOfBagError = TRUE,
-  seed = 1L
+  seed = 1L,
+  numberOfThreads = 1L
 )
 }
 \arguments{
-\item{numberOfTrees}{Number of trees to grow.}
+\item{numberOfTrees}{Positive whole-number vector of tree counts to grow or
+tune.}
 
-\item{numberOfVariablesToTry}{Optional number of variables to try per split.}
+\item{numberOfVariablesToTry}{Optional positive whole-number vector of
+variables to try per split.}
 
 \item{importance}{Variable-importance calculation mode.}
 
-\item{minimumNodeSize}{Minimum node size eligible for splitting.}
+\item{minimumNodeSize}{Positive whole-number vector of minimum node sizes
+eligible for splitting.}
 
-\item{minimumTerminalNodeSize}{Minimum terminal node size.}
+\item{minimumTerminalNodeSize}{Positive whole-number vector of minimum
+terminal node sizes.}
 
-\item{maximumDepth}{Optional maximum tree depth.}
+\item{maximumDepth}{Optional nonnegative whole-number vector of maximum tree
+depths (\code{0L} specifies unlimited depth, matching \code{ranger}).}
 
 \item{sampleWithReplacement}{Whether to sample rows with replacement.}
 
-\item{sampleFraction}{Optional fraction of rows sampled per tree.}
+\item{sampleFraction}{Optional numeric vector in \verb{(0, 1]} of row fractions
+sampled per tree.}
 
 \item{splitRule}{Regression split rule.}
 
@@ -62,17 +69,45 @@ splitting.}
 
 \item{calculateLocalImportance}{Whether to calculate local importance.}
 
-\item{regularizationFactor}{Gain regularization factor.}
+\item{regularizationFactor}{Numeric vector in \verb{(0, 1]} of gain
+regularization factors.}
 
 \item{regularizationUsesDepth}{Whether regularization uses tree depth.}
 
 \item{calculateOutOfBagError}{Whether to calculate out-of-bag error.}
 
-\item{seed}{Nonnegative integer random seed.}
+\item{seed}{Nonnegative integer random seed. Positive integers (\verb{>= 1L})
+produce reproducible fits, while \code{0L} delegates random seed generation to
+\code{ranger} (non-deterministic, matching \code{ranger::ranger()}).}
+
+\item{numberOfThreads}{Optional positive integer number of threads passed to
+\code{ranger} (\code{NULL} delegates thread selection to \code{ranger}).}
 }
 \value{
 A \code{RandomForestMetaModelSettings} and \code{MetaModelSettings} list.
 }
 \description{
 Create random-forest meta-model settings
+}
+\details{
+Seven parameters (\code{numberOfTrees}, \code{numberOfVariablesToTry},
+\code{minimumNodeSize}, \code{minimumTerminalNodeSize}, \code{maximumDepth},
+\code{sampleFraction}, and \code{regularizationFactor}) accept non-empty vectors of
+unique finite candidate values defining a Cartesian hyperparameter grid.
+For \code{maximumDepth}, \code{NULL} leaves the depth unset (defaulting to
+unlimited depth in \code{ranger}), and \code{0L} also explicitly requests unlimited
+depth in either single-value or multi-value vectors.
+
+When the Cartesian grid contains more than one candidate, out-of-bag error
+tuning requires \code{calculateOutOfBagError = TRUE}, and when
+\code{sampleWithReplacement = FALSE}, any explicit \code{sampleFraction} vector must
+be strictly less than \code{1} (leaving \code{sampleFraction = NULL} is permitted
+because \code{ranger} defaults to \code{0.632} without replacement).
+
+When tuning multiple candidates with \code{importance = "impurityCorrected"},
+the winning refit computes corrected impurity importance using permuted
+shadow variables—so its forest and \code{prediction.error} may differ from the
+\code{importance = "none"} selection pass recorded in
+\code{tuningResults$bestOobMse}—and \code{ranger::predict()} emits an advisory
+warning against using an \code{impurity_corrected} forest for prediction.
 }

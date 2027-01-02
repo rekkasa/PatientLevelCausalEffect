@@ -74,14 +74,20 @@ createLinearRegressionMetaModelSettings <- function(
 
 #' Create random-forest meta-model settings
 #'
-#' @param numberOfTrees Number of trees to grow.
-#' @param numberOfVariablesToTry Optional number of variables to try per split.
+#' @param numberOfTrees Positive whole-number vector of tree counts to grow or
+#'   tune.
+#' @param numberOfVariablesToTry Optional positive whole-number vector of
+#'   variables to try per split.
 #' @param importance Variable-importance calculation mode.
-#' @param minimumNodeSize Minimum node size eligible for splitting.
-#' @param minimumTerminalNodeSize Minimum terminal node size.
-#' @param maximumDepth Optional maximum tree depth.
+#' @param minimumNodeSize Positive whole-number vector of minimum node sizes
+#'   eligible for splitting.
+#' @param minimumTerminalNodeSize Positive whole-number vector of minimum
+#'   terminal node sizes.
+#' @param maximumDepth Optional nonnegative whole-number vector of maximum tree
+#'   depths (`0L` specifies unlimited depth, matching `ranger`).
 #' @param sampleWithReplacement Whether to sample rows with replacement.
-#' @param sampleFraction Optional fraction of rows sampled per tree.
+#' @param sampleFraction Optional numeric vector in `(0, 1]` of row fractions
+#'   sampled per tree.
 #' @param splitRule Regression split rule.
 #' @param numberOfRandomSplits Number of random splits for `"extraTrees"`.
 #' @param maximumStatisticAlpha Maximum-statistic splitting threshold.
@@ -92,11 +98,36 @@ createLinearRegressionMetaModelSettings <- function(
 #'   splitting.
 #' @param scalePermutationImportance Whether to scale permutation importance.
 #' @param calculateLocalImportance Whether to calculate local importance.
-#' @param regularizationFactor Gain regularization factor.
+#' @param regularizationFactor Numeric vector in `(0, 1]` of gain
+#'   regularization factors.
 #' @param regularizationUsesDepth Whether regularization uses tree depth.
 #' @param calculateOutOfBagError Whether to calculate out-of-bag error.
-#' @param seed Nonnegative integer random seed.
+#' @param seed Nonnegative integer random seed. Positive integers (`>= 1L`)
+#'   produce reproducible fits, while `0L` delegates random seed generation to
+#'   `ranger` (non-deterministic, matching `ranger::ranger()`).
+#' @param numberOfThreads Optional positive integer number of threads passed to
+#'   `ranger` (`NULL` delegates thread selection to `ranger`).
 #' @returns A `RandomForestMetaModelSettings` and `MetaModelSettings` list.
+#' @details Seven parameters (`numberOfTrees`, `numberOfVariablesToTry`,
+#'   `minimumNodeSize`, `minimumTerminalNodeSize`, `maximumDepth`,
+#'   `sampleFraction`, and `regularizationFactor`) accept non-empty vectors of
+#'   unique finite candidate values defining a Cartesian hyperparameter grid.
+#'   For `maximumDepth`, `NULL` leaves the depth unset (defaulting to
+#'   unlimited depth in `ranger`), and `0L` also explicitly requests unlimited
+#'   depth in either single-value or multi-value vectors.
+#'
+#'   When the Cartesian grid contains more than one candidate, out-of-bag error
+#'   tuning requires `calculateOutOfBagError = TRUE`, and when
+#'   `sampleWithReplacement = FALSE`, any explicit `sampleFraction` vector must
+#'   be strictly less than `1` (leaving `sampleFraction = NULL` is permitted
+#'   because `ranger` defaults to `0.632` without replacement).
+#'
+#'   When tuning multiple candidates with `importance = "impurityCorrected"`,
+#'   the winning refit computes corrected impurity importance using permuted
+#'   shadow variables—so its forest and `prediction.error` may differ from the
+#'   `importance = "none"` selection pass recorded in
+#'   `tuningResults$bestOobMse`—and `ranger::predict()` emits an advisory
+#'   warning against using an `impurity_corrected` forest for prediction.
 #' @export
 createRandomForestMetaModelSettings <- function(
 	numberOfTrees = 500L,
@@ -118,7 +149,8 @@ createRandomForestMetaModelSettings <- function(
 	regularizationFactor = 1,
 	regularizationUsesDepth = FALSE,
 	calculateOutOfBagError = TRUE,
-	seed = 1L
+	seed = 1L,
+	numberOfThreads = 1L
 ) {
 	settings <- structure(
 		.Data = list(
@@ -142,7 +174,8 @@ createRandomForestMetaModelSettings <- function(
 			regularizationFactor = regularizationFactor,
 			regularizationUsesDepth = regularizationUsesDepth,
 			calculateOutOfBagError = calculateOutOfBagError,
-			seed = seed
+			seed = seed,
+			numberOfThreads = numberOfThreads
 		),
 		class = c("RandomForestMetaModelSettings", "MetaModelSettings")
 	)
@@ -156,8 +189,15 @@ createRandomForestMetaModelSettings <- function(
 	if (!is.null(settings$maximumDepth)) {
 		settings$maximumDepth <- as.integer(settings$maximumDepth)
 	}
+	if (!is.null(settings$sampleFraction)) {
+		settings$sampleFraction <- as.numeric(settings$sampleFraction)
+	}
+	settings$regularizationFactor <- as.numeric(settings$regularizationFactor)
 	settings$numberOfRandomSplits <- as.integer(settings$numberOfRandomSplits)
 	settings$seed <- as.integer(settings$seed)
+	if (!is.null(settings$numberOfThreads)) {
+		settings$numberOfThreads <- as.integer(settings$numberOfThreads)
+	}
 	settings
 }
 
@@ -372,12 +412,22 @@ createXLearnerSettings <- function(
 
 validateMetaModelSettings <- function(settings, argumentName = "metaModelSettings") {
 	isNumericScalar <- function(value) {
-		is.numeric(value) && !is.complex(value) && is.null(dim(value)) &&
-			length(value) == 1L && !is.na(value) && is.finite(value)
+		is.numeric(value) && !is.complex(value) && !is.object(value) &&
+			is.null(dim(value)) && length(value) == 1L &&
+			!is.na(value) && is.finite(value)
 	}
 	isWholeNumber <- function(value, minimum) {
 		isNumericScalar(value) && value == floor(value) && value >= minimum &&
 			value <= .Machine$integer.max
+	}
+	isNumericVector <- function(value) {
+		is.numeric(value) && !is.complex(value) && !is.object(value) &&
+			is.null(dim(value)) && length(value) >= 1L &&
+			!anyNA(value) && all(is.finite(value)) && !anyDuplicated(value)
+	}
+	isWholeNumberVector <- function(value, minimum) {
+		isNumericVector(value) && all(value == floor(value)) &&
+			all(value >= minimum) && all(value <= .Machine$integer.max)
 	}
 	isCharacterScalar <- function(value) {
 		is.character(value) && !is.object(value) && is.null(dim(value)) &&
@@ -444,7 +494,8 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 			"regularizationFactor",
 			"regularizationUsesDepth",
 			"calculateOutOfBagError",
-			"seed"
+			"seed",
+			"numberOfThreads"
 		)
 	}
 	hasExactFields <- !is.null(names(settings)) &&
@@ -512,11 +563,11 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 		return(invisible(settings))
 	}
 
-	if (!isWholeNumber(settings[["numberOfTrees"]], minimum = 1)) {
+	if (!isWholeNumberVector(settings[["numberOfTrees"]], minimum = 1)) {
 		abortInvalidField(field = "numberOfTrees")
 	}
 	if (!is.null(settings[["numberOfVariablesToTry"]]) &&
-		!isWholeNumber(settings[["numberOfVariablesToTry"]], minimum = 1)) {
+		!isWholeNumberVector(settings[["numberOfVariablesToTry"]], minimum = 1)) {
 		abortInvalidField(field = "numberOfVariablesToTry")
 	}
 	if (!isCharacterScalar(settings[["importance"]]) ||
@@ -525,22 +576,23 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 		)) {
 		abortInvalidField(field = "importance")
 	}
-	if (!isWholeNumber(settings[["minimumNodeSize"]], minimum = 1)) {
+	if (!isWholeNumberVector(settings[["minimumNodeSize"]], minimum = 1)) {
 		abortInvalidField(field = "minimumNodeSize")
 	}
-	if (!isWholeNumber(settings[["minimumTerminalNodeSize"]], minimum = 1)) {
+	if (!isWholeNumberVector(settings[["minimumTerminalNodeSize"]], minimum = 1)) {
 		abortInvalidField(field = "minimumTerminalNodeSize")
 	}
 	if (!is.null(settings[["maximumDepth"]]) &&
-		!isWholeNumber(settings[["maximumDepth"]], minimum = 1)) {
+		!isWholeNumberVector(settings[["maximumDepth"]], minimum = 0)) {
 		abortInvalidField(field = "maximumDepth")
 	}
 	if (!isLogicalScalar(settings[["sampleWithReplacement"]])) {
 		abortInvalidField(field = "sampleWithReplacement")
 	}
 	if (!is.null(settings[["sampleFraction"]]) &&
-		(!isNumericScalar(settings[["sampleFraction"]]) ||
-			settings[["sampleFraction"]] <= 0 || settings[["sampleFraction"]] > 1)) {
+		(!isNumericVector(settings[["sampleFraction"]]) ||
+			any(settings[["sampleFraction"]] <= 0) ||
+			any(settings[["sampleFraction"]] > 1))) {
 		abortInvalidField(field = "sampleFraction")
 	}
 	if (!isCharacterScalar(settings[["splitRule"]]) ||
@@ -568,6 +620,7 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 			as.numeric(names(splitSelectionWeights))
 		)
 		validWeights <- is.numeric(splitSelectionWeights) &&
+			!is.object(splitSelectionWeights) &&
 			is.null(dim(splitSelectionWeights)) &&
 			length(splitSelectionWeights) > 0L &&
 			!anyNA(splitSelectionWeights) &&
@@ -613,13 +666,49 @@ validateMetaModelSettings <- function(settings, argumentName = "metaModelSetting
 			abortInvalidField(field = field)
 		}
 	}
-	if (!isNumericScalar(settings[["regularizationFactor"]]) ||
-		settings[["regularizationFactor"]] <= 0 ||
-		settings[["regularizationFactor"]] > 1) {
+	if (!isNumericVector(settings[["regularizationFactor"]]) ||
+		any(settings[["regularizationFactor"]] <= 0) ||
+		any(settings[["regularizationFactor"]] > 1)) {
 		abortInvalidField(field = "regularizationFactor")
 	}
 	if (!isWholeNumber(settings[["seed"]], minimum = 0)) {
 		abortInvalidField(field = "seed")
+	}
+	if (!is.null(settings[["numberOfThreads"]]) &&
+		!isWholeNumber(settings[["numberOfThreads"]], minimum = 1)) {
+		abortInvalidField(field = "numberOfThreads")
+	}
+
+	tunableFields <- c(
+		"numberOfTrees",
+		"numberOfVariablesToTry",
+		"minimumNodeSize",
+		"minimumTerminalNodeSize",
+		"maximumDepth",
+		"sampleFraction",
+		"regularizationFactor"
+	)
+	gridSize <- prod(as.numeric(vapply(
+		X = tunableFields,
+		FUN = function(field) max(1L, length(settings[[field]])),
+		FUN.VALUE = integer(1L)
+	)))
+	if (gridSize > 1) {
+		if (!isTRUE(settings[["calculateOutOfBagError"]])) {
+			rlang::abort(paste0(
+				argumentName,
+				"$calculateOutOfBagError must be TRUE when tuning multiple candidate values."
+			))
+		}
+		if (!isTRUE(settings[["sampleWithReplacement"]]) &&
+			!is.null(settings[["sampleFraction"]]) &&
+			any(settings[["sampleFraction"]] == 1)) {
+			rlang::abort(paste0(
+				argumentName,
+				"$sampleFraction cannot contain 1 when sampleWithReplacement is FALSE ",
+				"and tuning multiple candidate values."
+			))
+		}
 	}
 
 	if (settings[["numberOfRandomSplits"]] != 1L &&

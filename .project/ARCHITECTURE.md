@@ -16,8 +16,7 @@
 - **Non-goals / out of scope:** Cohort definition or instantiation, survival or
   continuous clinical endpoints, confidence intervals / uncertainty
   quantification, overlap or positivity diagnostics, causal cross-fitting or
-  subject-clustered CV folds, treatment-policy recommendations, random-forest
-  meta-model fitting (settings constructor validates only), S-learner
+  subject-clustered CV folds, treatment-policy recommendations, S-learner
   treatment-covariate interactions (retained in settings, warned and ignored),
   and reloading complete fitted learners from disk.
 
@@ -45,9 +44,11 @@
   and meta-model fitting.
 - **Model adapters & feature alignment (`R/OutcomeModelFactory.R`,
   `R/PlpOutcomeModel.R`, `R/CyclopsLinearMetaModel.R`,
-  `R/OutcomeModelUtilities.R`, `R/FeatureAlignment.R`):** Internal R6 adapters
-  encapsulate backend-specific data conversion, persistence, prediction-time
-  feature-schema alignment, and output normalization.
+  `R/RangerRandomForestMetaModel.R`, `R/OutcomeModelUtilities.R`,
+  `R/FeatureAlignment.R`):** Internal R6 adapters encapsulate backend-specific
+  data conversion, persistence, prediction-time feature-schema alignment, and
+  output normalization. `RangerRandomForestMetaModel` uses the optional
+  `Suggests: ranger (>= 0.16.0)` dependency and fails fast if unavailable.
 
 ## Execution flow & key objects
 
@@ -76,9 +77,12 @@
    - **X-learner:** Fits `target/` and `comparator/` `PlpOutcomeModel`s, fits a
      propensity `PlpOutcomeModel` under `weights/` (`fitWeightsModel()`,
      encoding `outcomeCount = treatment`), builds benefit-oriented
-     pseudo-outcomes (`generatePseudoPopulation()`), and fits arm-specific
-     `CyclopsLinearMetaModel` (`modelType = "ls"`) instances under
-     `target-meta/` and `comparator-meta/` (`fitMetaModel()`).
+     pseudo-outcomes (`generatePseudoPopulation()`), and dispatches each arm's
+     Stage 2 meta-model under `target-meta/` and `comparator-meta/` via
+     `fitMetaModel()` to either `CyclopsLinearMetaModel` (`modelType = "ls"`)
+     or `RangerRandomForestMetaModel` (regression `ranger` over sparse
+     `dgCMatrix` inputs with optional OOB MSE grid tuning), allowing mixed
+     linear + random-forest arm configurations.
 3. **Prediction & schema alignment:**
    `$predict(data, population)` validates fitted state, `PlceData`, and unique
    requested `rowId`s. Each adapter compares a prediction snapshot against its
@@ -90,7 +94,9 @@
    adapter-owned Andromeda store (`projectPlpCovariates()`);
    `CyclopsLinearMetaModel` filters COO covariates, aggregates duplicate
    `(rowId, covariateId)` entries, drops zeros, applies stored `featureScales`,
-   and short-circuits intercept-only models.
+   and short-circuits intercept-only models. `RangerRandomForestMetaModel`
+   aligns sparse `dgCMatrix` inputs via `toSparseMatrix()` and
+   `alignSparsePredictionMatrix()` before calling `stats::predict()`.
    - **Outputs (in requested `population$rowId` order):** S and T score
      counterfactuals / arm models and return `rowId`, `mu0`, `mu1`,
      `plce = mu0 - mu1`. X scores `tau_0`, `tau_1`, and `weight` and returns
@@ -131,15 +137,20 @@
   persists `featureScales` in `model.rds` (reapplying them at prediction time,
   with raw `cyclopsFit` coefficients on the scaled space when
   `normalize != "none"`), and checks `nrow(population) >= fold` and
-  `minCVData` when CV is enabled.
+  `minCVData` when CV is enabled. `RangerRandomForestMetaModel` requires
+  optional `Suggests: ranger (>= 0.16.0)` (checked upfront in `XLearner$fit()`
+  before Stage 1 fitting or directory creation), forces continuous regression
+  (`classification = FALSE`, `write.forest = TRUE`), tunes candidate vectors
+  by OOB MSE (with deterministic first-position tie-breaking and a single
+  importance refit when `importance != "none"`), and persists
+  `tuningResults` alongside the winning `ranger` object in `model.rds`.
 - **Logging hygiene:** `logPlceEvent()` emits only allowlisted operational
   keys via `ParallelLogger`, never configures global appenders, and never logs
   credentials, subject/row IDs, dates, or model payloads.
 
 ## Where to look next
 
-- Symbol signatures & locations: `.project/SYMBOLS.md` (regenerate via
-  `generate-symbols.R` once fixed)
+- Symbol signatures & locations: `.project/SYMBOLS.md`
 - Enduring rationale & history: `.project/DECISIONS.md`
 - Executable behavior specs: `tests/testthat/` (1-to-1 `test-<module>.R` plus
   `test-{s,t,x}-learner.R`)

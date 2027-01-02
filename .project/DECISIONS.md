@@ -91,6 +91,36 @@
   `.project/TASKS/017-normalize-cyclops-meta-model-covariates.md`, commit
   `8dfcdf5`.
 
+- **Optional `ranger` random-forest meta-model adapter (`RangerRandomForestMetaModel`).**
+  X-learner Stage 2 dispatches `RandomForestMetaModelSettings` to
+  `RangerRandomForestMetaModel`, backed by optional
+  `Suggests: ranger (>= 0.16.0)` rather than a hard `Imports` dependency;
+  `XLearner$fit()` calls `checkRangerInstalled()` upfront before creating
+  `outputDirectory` or running Stage 1 PLP fits. The adapter defaults
+  `numberOfThreads = 1L` for deterministic, polite resource usage, maps
+  `splitSelectionWeights` and `alwaysSplitCovariateIds` numerically against
+  fitted `covariateId`s before column-name indexing, and persists canonical
+  non-scientific covariate column names (`sprintf("%.0f", ...)`) across fit and
+  predict to avoid `options("scipen")` mismatches. Unset optional arguments are
+  omitted from `do.call(ranger::ranger, ...)` so `ranger`'s native defaults
+  (such as `sample.fraction`) are preserved; `seed = 0L` delegates
+  non-deterministic seeding to `ranger` (positive integers give reproducible
+  fits). Multi-candidate grids tune by OOB MSE
+  with streaming best-model retention, deterministic first-position
+  tie-breaking, full importance-flag override during candidate search followed
+  by a single importance refit of the winner when `importance != "none"` (note
+  that `importance = "impurityCorrected"` refits with permuted shadow
+  variables, so the refitted model's `prediction.error` may differ from
+  `tuningResults$bestOobMse` and `ranger::predict()` warns), and
+  strict fail-fast checks (duplicate/invalid candidate values, OOB feasibility
+  when `gridSize > 1`, zero-weight `mtry` bounds, and non-finite OOB MSE).
+  *Trade-off:* optional `Suggests` keeps base installation lightweight while
+  requiring callers using RF meta-models to install `ranger (>= 0.16.0)`, and
+  OOB tuning avoids $K$-fold CV runtime cost at the expense of requiring OOB
+  error availability on multi-candidate grids. *Evidence:* `DESCRIPTION`,
+  `R/RangerRandomForestMetaModel.R`, `R/LearnerSettings.R`, `R/MetaModel.R`,
+  `R/LearnerBoundary.R`, `.project/TASKS/018-ranger-random-forest-meta-model.md`.
+
 - **Allowlisted operational logging without mutating global logger state.**
   `logPlceEvent()` and `withPlceEvent()` log only allowlisted coarse operational
   fields via caller-configured `ParallelLogger` appenders, omitting connection
@@ -100,6 +130,19 @@
   `R/ValidationLogging.R`.
 
 ## What changed and why
+
+- **2027-01-02:** Implemented `RangerRandomForestMetaModel` and wired
+  `RandomForestMetaModelSettings` into `fitMetaModel()` and `XLearner$fit()`
+  (supporting RF on either or both arms, including mixed linear + RF configs).
+  Added `Suggests: ranger (>= 0.16.0)`, appended `numberOfThreads = 1L` to
+  `createRandomForestMetaModelSettings()`, added strict tunable-vector and OOB
+  feasibility validation (including `maximumDepth = 0L` unlimited), numeric
+  `covariateId` mapping for `splitSelectionWeights`/`alwaysSplitCovariateIds`,
+  streaming OOB MSE grid tuning with first-position tie-breaking and a single
+  importance refit, and upfront `checkRangerInstalled()` fail-fast guards.
+  *Why:* Enable nonlinear sparse-matrix meta-models in X-learner while keeping
+  `ranger` optional and preventing wasted Stage 1 work on missing dependencies
+  or invalid specs (`.project/TASKS/018-ranger-random-forest-meta-model.md`).
 
 - **2026-12-31:** Added adapter-managed covariate normalization (Fix 2) to
   `CyclopsLinearMetaModel` and exposed `normalize = "max"` (default; allowed:

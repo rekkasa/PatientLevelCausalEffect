@@ -389,19 +389,30 @@ XLearner <- R6::R6Class(
 				expr = {
 					settings <- self$getSettings()
 					validateLearnerSettings(plceSettings = settings)
-					for (settingName in c(
+					metaModelSettingNames <- c(
 						"targetMetaModelSettings",
 						"comparatorMetaModelSettings"
-					)) {
-						if (!inherits(
-							x = settings[[settingName]],
+					)
+					usesRandomForest <- FALSE
+					for (settingName in metaModelSettingNames) {
+						metaSettings <- settings[[settingName]]
+						isLinear <- inherits(
+							x = metaSettings,
 							what = "LinearRegressionMetaModelSettings"
-						)) {
+						)
+						isRandomForest <- inherits(
+							x = metaSettings,
+							what = "RandomForestMetaModelSettings"
+						)
+						if (!isLinear && !isRandomForest) {
 							rlang::abort(paste0(
 								settingName,
-								" must inherit from LinearRegressionMetaModelSettings; ",
-								"XLearner$fit() supports only linear-regression meta-models."
+								" must inherit from LinearRegressionMetaModelSettings or ",
+								"RandomForestMetaModelSettings."
 							))
+						}
+						if (isRandomForest) {
+							usesRandomForest <- TRUE
 						}
 					}
 					for (settingName in c(
@@ -429,6 +440,9 @@ XLearner <- R6::R6Class(
 								))
 							}
 						}
+					}
+					if (usesRandomForest) {
+						checkRangerInstalled()
 					}
 					validatePlceData(
 						data = data,
@@ -822,9 +836,10 @@ newConfiguredLearner <- function(learnerClass, plceSettings) {
 #' @returns A configured, unfitted `SLearner`, `TLearner`, or `XLearner` R6 object.
 #' @details S-learners fit one model with a treatment covariate; T-learners fit
 #'   separate target and comparator outcome models; X-learners fit arm-specific
-#'   outcome models, a propensity weights model, and Cyclops linear-regression
-#'   meta-models on arm-specific pseudo-outcomes (random-forest meta-model
-#'   fitting is not yet supported). Adapters save fitted models and normalize
+#'   outcome models, a propensity weights model, and continuous meta-models on
+#'   arm-specific pseudo-outcomes using Cyclops linear regression or `ranger`
+#'   random forests (independently configurable per arm, including mixed arms).
+#'   Adapters save fitted models and normalize
 #'   binary predictions to probabilities. During X-learner prediction, finite
 #'   out-of-range meta-model predictions (`tau_0`, `tau_1`) outside `[-1, 1]`
 #'   are clamped to `[-1, 1]` before propensity weighting with a warning and an

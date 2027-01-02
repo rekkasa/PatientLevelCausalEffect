@@ -19,9 +19,10 @@ Create an unfitted configured PLCE learner
 \details{
 S-learners fit one model with a treatment covariate; T-learners fit
 separate target and comparator outcome models; X-learners fit arm-specific
-outcome models, a propensity weights model, and Cyclops linear-regression
-meta-models on arm-specific pseudo-outcomes (random-forest meta-model
-fitting is not yet supported). Adapters save fitted models and normalize
+outcome models, a propensity weights model, and continuous meta-models on
+arm-specific pseudo-outcomes using Cyclops linear regression or \code{ranger}
+random forests (independently configurable per arm, including mixed arms).
+Adapters save fitted models and normalize
 binary predictions to probabilities. During X-learner prediction, finite
 out-of-range meta-model predictions (\code{tau_0}, \code{tau_1}) outside \verb{[-1, 1]}
 are clamped to \verb{[-1, 1]} before propensity weighting with a warning and an

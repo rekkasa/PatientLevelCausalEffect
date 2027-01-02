@@ -583,21 +583,6 @@ testthat::test_that(
 		state <- makeXLearnerTestState()
 		mockXLearnerDependencies(state = state)
 
-		randomForestSettings <- makeXLearnerTestSettings()
-		randomForestSettings$targetMetaModelSettings <- createRandomForestMetaModelSettings()
-		randomForestLearner <- createPlceLearner(plceSettings = randomForestSettings)
-		randomForestDirectory <- tempfile(pattern = "x-learner-random-forest-")
-		withr::defer(expr = unlink(x = randomForestDirectory, recursive = TRUE))
-		testthat::expect_error(
-			object = randomForestLearner$fit(
-				data = plceData,
-				outputDirectory = randomForestDirectory
-			),
-			regexp = "targetMetaModelSettings.*only linear-regression"
-		)
-		testthat::expect_length(object = state$factoryCalls, n = 0L)
-		testthat::expect_false(object = dir.exists(randomForestDirectory))
-
 		plpSettings <- makeXLearnerTestSettings()
 		plpSettings$weightsModelSettings <- createPlpOutcomeModelSettings(
 			modelSettings = structure(
@@ -1864,6 +1849,302 @@ testthat::test_that(
 			testthat::expect_identical(
 				object = PatientLevelCausalEffect:::collectTable(plceData@outcomes),
 				expected = originalOutcomes
+			)
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "XLearner fails fast via checkRangerInstalled before Stage 1 when ranger is missing",
+	code = {
+		plceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(plceData))
+		baseSettings <- makeXLearnerTestSettings()
+		rfSettings <- createRandomForestMetaModelSettings(numberOfTrees = 10L)
+
+		configs <- list(
+			targetOnly = list(target = rfSettings, comparator = baseSettings$comparatorMetaModelSettings),
+			comparatorOnly = list(target = baseSettings$targetMetaModelSettings, comparator = rfSettings)
+		)
+
+		for (configName in names(configs)) {
+			state <- makeXLearnerTestState()
+			mockXLearnerDependencies(state = state)
+			checkCalls <- 0L
+			testthat::local_mocked_bindings(
+				checkRangerInstalled = function() {
+					checkCalls <<- checkCalls + 1L
+					rlang::abort("The package \"ranger\" (>= 0.16.0) is required.")
+				},
+				.package = "PatientLevelCausalEffect"
+			)
+
+			settings <- baseSettings
+			settings$targetMetaModelSettings <- configs[[configName]]$target
+			settings$comparatorMetaModelSettings <- configs[[configName]]$comparator
+			learner <- createPlceLearner(plceSettings = settings)
+			outputDirectory <- tempfile(pattern = paste0("x-learner-no-ranger-", configName, "-"))
+			withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+
+			testthat::expect_error(
+				object = learner$fit(data = plceData, outputDirectory = outputDirectory),
+				regexp = "ranger"
+			)
+			testthat::expect_identical(object = checkCalls, expected = 1L)
+			testthat::expect_length(object = state$factoryCalls, n = 0L)
+			testthat::expect_length(object = state$metaCalls, n = 0L)
+			testthat::expect_false(object = dir.exists(outputDirectory))
+			testthat::expect_false(object = learner$isFitted())
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "XLearner accepts RF-on-both-arms and mixed linear+RF meta-model settings",
+	code = {
+		plceData <- makeXLearnerTestData()
+		withr::defer(expr = Andromeda::close(plceData))
+		baseSettings <- makeXLearnerTestSettings()
+		linearSettings <- baseSettings$targetMetaModelSettings
+		rfTargetSettings <- createRandomForestMetaModelSettings(numberOfTrees = 20L, seed = 1L)
+		rfComparatorSettings <- createRandomForestMetaModelSettings(numberOfTrees = 30L, seed = 2L)
+
+		configs <- list(
+			bothRf = list(target = rfTargetSettings, comparator = rfComparatorSettings),
+			linearTargetRfComparator = list(target = linearSettings, comparator = rfComparatorSettings),
+			rfTargetLinearComparator = list(target = rfTargetSettings, comparator = linearSettings)
+		)
+
+		for (configName in names(configs)) {
+			state <- makeXLearnerTestState()
+			mockXLearnerDependencies(state = state)
+			checkCalls <- 0L
+			testthat::local_mocked_bindings(
+				checkRangerInstalled = function() {
+					checkCalls <<- checkCalls + 1L
+					invisible(NULL)
+				},
+				.package = "PatientLevelCausalEffect"
+			)
+
+			settings <- baseSettings
+			settings$targetMetaModelSettings <- configs[[configName]]$target
+			settings$comparatorMetaModelSettings <- configs[[configName]]$comparator
+			learner <- createPlceLearner(plceSettings = settings)
+			outputDirectory <- tempfile(pattern = paste0("x-learner-rf-mock-", configName, "-"))
+			withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+
+			learner$fit(data = plceData, outputDirectory = outputDirectory)
+
+			testthat::expect_identical(object = checkCalls, expected = 1L)
+			testthat::expect_true(object = learner$isFitted())
+			testthat::expect_length(object = state$metaCalls, n = 2L)
+			testthat::expect_identical(
+				object = state$metaCalls[[1L]]$settings,
+				expected = configs[[configName]]$target
+			)
+			testthat::expect_identical(
+				object = state$metaCalls[[2L]]$settings,
+				expected = configs[[configName]]$comparator
+			)
+		}
+	}
+)
+
+testthat::test_that(
+	desc = "XLearner fits RF-on-both-arms and mixed linear+RF meta-models with ranger",
+	code = {
+		testthat::skip_if_not_installed("ranger", minimum_version = "0.16.0")
+
+		plceData <- makeXLearnerIntegrationData(rowsPerArm = 100L)
+		withr::defer(expr = Andromeda::close(plceData))
+		originalPopulation <- PatientLevelCausalEffect:::collectTable(plceData@population)
+
+		outcomeModelSettings <- createPlpOutcomeModelSettings(
+			modelSettings = PatientLevelPrediction::setLassoLogisticRegression(seed = 1L)
+		)
+		linearSettings <- createLinearRegressionMetaModelSettings(
+			prior = Cyclops::createPrior(
+				priorType = "laplace",
+				variance = 1,
+				useCrossValidation = FALSE
+			)
+		)
+		rfTunedSettings <- createRandomForestMetaModelSettings(
+			numberOfTrees = c(25L, 50L),
+			minimumNodeSize = 5L,
+			seed = 11L
+		)
+		rfSingleSettings <- createRandomForestMetaModelSettings(
+			numberOfTrees = 30L,
+			minimumNodeSize = 5L,
+			seed = 22L
+		)
+
+		fittedReferenceData <- makeXLearnerIntegrationData(rowsPerArm = 100L)
+		withr::defer(expr = Andromeda::close(fittedReferenceData))
+		fittedReferenceCovariates <- PatientLevelCausalEffect:::collectTable(
+			fittedReferenceData$covariates
+		)
+		fittedReferenceData[["covariates"]] <- fittedReferenceCovariates[
+			fittedReferenceCovariates$covariateId == 101L,
+			,
+			drop = FALSE
+		]
+
+		changedData <- makeXLearnerIntegrationData(rowsPerArm = 100L)
+		withr::defer(expr = Andromeda::close(changedData))
+		changedCovariates <- PatientLevelCausalEffect:::collectTable(
+			changedData$covariates
+		)
+		sharedCovariates <- changedCovariates[
+			changedCovariates$covariateId == 101L,
+			,
+			drop = FALSE
+		]
+		extraCovariates <- sharedCovariates
+		extraCovariates$covariateId <- rep.int(103L, times = nrow(extraCovariates))
+		extraCovariates$covariateValue <- seq_len(nrow(extraCovariates)) + 2
+		changedData[["covariates"]] <- rbind(sharedCovariates, extraCovariates)
+		changedReference <- PatientLevelCausalEffect:::collectTable(
+			changedData$covariateRef
+		)
+		sharedReference <- changedReference[
+			changedReference$covariateId == 101L,
+			,
+			drop = FALSE
+		]
+		extraReference <- sharedReference
+		extraReference$covariateId <- 103L
+		extraReference$covariateName <- "Feature 103"
+		changedData[["covariateRef"]] <- rbind(sharedReference, extraReference)
+
+		predictionPopulation <- data.frame(
+			rowId = originalPopulation$rowId[c(65L, 5L, 42L, 18L)],
+			stringsAsFactors = FALSE
+		)
+
+		configs <- list(
+			bothRf = list(
+				target = rfTunedSettings,
+				comparator = rfSingleSettings,
+				targetClass = "ranger",
+				comparatorClass = "ranger",
+				targetIsRf = TRUE,
+				comparatorIsRf = TRUE,
+				targetGridRows = 2L,
+				comparatorGridRows = 1L
+			),
+			linearTargetRfComparator = list(
+				target = linearSettings,
+				comparator = rfTunedSettings,
+				targetClass = "cyclopsFit",
+				comparatorClass = "ranger",
+				targetIsRf = FALSE,
+				comparatorIsRf = TRUE,
+				comparatorGridRows = 2L
+			),
+			rfTargetLinearComparator = list(
+				target = rfTunedSettings,
+				comparator = linearSettings,
+				targetClass = "ranger",
+				comparatorClass = "cyclopsFit",
+				targetIsRf = TRUE,
+				comparatorIsRf = FALSE,
+				targetGridRows = 2L
+			)
+		)
+
+		for (configName in names(configs)) {
+			cfg <- configs[[configName]]
+			settings <- createXLearnerSettings(
+				outcomeId = 30L,
+				targetOutcomeModelSettings = outcomeModelSettings,
+				comparatorOutcomeModelSettings = outcomeModelSettings,
+				weightsModelSettings = outcomeModelSettings,
+				targetMetaModelSettings = cfg$target,
+				comparatorMetaModelSettings = cfg$comparator
+			)
+			learner <- createPlceLearner(plceSettings = settings)
+			outputDirectory <- tempfile(pattern = paste0("x-learner-rf-live-", configName, "-"))
+			withr::defer(expr = unlink(x = outputDirectory, recursive = TRUE))
+
+			suppressWarnings(
+				learner$fit(data = plceData, outputDirectory = outputDirectory)
+			)
+
+			testthat::expect_true(object = learner$isFitted())
+			models <- learner$getModel()
+			testthat::expect_s3_class(object = models$targetMeta, class = cfg$targetClass)
+			testthat::expect_s3_class(object = models$comparatorMeta, class = cfg$comparatorClass)
+
+			targetArtifactPath <- file.path(outputDirectory, "target-meta", "model.rds")
+			comparatorArtifactPath <- file.path(outputDirectory, "comparator-meta", "model.rds")
+			testthat::expect_true(object = file.exists(targetArtifactPath))
+			testthat::expect_true(object = file.exists(comparatorArtifactPath))
+
+			targetArtifact <- readRDS(file = targetArtifactPath)
+			comparatorArtifact <- readRDS(file = comparatorArtifactPath)
+			if (isTRUE(cfg$targetIsRf)) {
+				testthat::expect_true(object = is.list(targetArtifact$tuningResults))
+				testthat::expect_identical(
+					object = names(targetArtifact$tuningResults),
+					expected = c("grid", "selectedIndex", "selectedConfig", "bestOobMse")
+				)
+				testthat::expect_identical(
+					object = nrow(targetArtifact$tuningResults$grid),
+					expected = cfg$targetGridRows
+				)
+			}
+			if (isTRUE(cfg$comparatorIsRf)) {
+				testthat::expect_true(object = is.list(comparatorArtifact$tuningResults))
+				testthat::expect_identical(
+					object = names(comparatorArtifact$tuningResults),
+					expected = c("grid", "selectedIndex", "selectedConfig", "bestOobMse")
+				)
+				testthat::expect_identical(
+					object = nrow(comparatorArtifact$tuningResults$grid),
+					expected = cfg$comparatorGridRows
+				)
+			}
+
+			refPredictions <- learner$predict(
+				data = fittedReferenceData,
+				population = predictionPopulation
+			)
+			changedPredictions <- learner$predict(
+				data = changedData,
+				population = predictionPopulation
+			)
+			testthat::expect_equal(object = changedPredictions, expected = refPredictions)
+			testthat::expect_identical(
+				object = names(changedPredictions),
+				expected = c("rowId", "tau_0", "tau_1", "weight", "plce")
+			)
+			testthat::expect_identical(
+				object = changedPredictions$rowId,
+				expected = predictionPopulation$rowId
+			)
+			testthat::expect_true(object = all(is.finite(changedPredictions$tau_0)))
+			testthat::expect_true(object = all(is.finite(changedPredictions$tau_1)))
+			testthat::expect_true(object = all(is.finite(changedPredictions$weight)))
+			testthat::expect_true(object = all(is.finite(changedPredictions$plce)))
+			testthat::expect_true(object = all(
+				changedPredictions$weight >= 0 & changedPredictions$weight <= 1
+			))
+			testthat::expect_true(object = all(
+				changedPredictions$tau_0 >= -1 & changedPredictions$tau_0 <= 1
+			))
+			testthat::expect_true(object = all(
+				changedPredictions$tau_1 >= -1 & changedPredictions$tau_1 <= 1
+			))
+			testthat::expect_true(object = all(
+				changedPredictions$plce >= -1 & changedPredictions$plce <= 1
+			))
+			testthat::expect_equal(
+				object = changedPredictions$plce,
+				expected = changedPredictions$weight * changedPredictions$tau_0 +
+					(1 - changedPredictions$weight) * changedPredictions$tau_1
 			)
 		}
 	}
